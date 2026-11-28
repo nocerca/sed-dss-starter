@@ -15,12 +15,12 @@ dist/
 *.log
 *.dump
 *.zip
-examples/private/
-examples/**
-!examples/README.md
-!examples/postman_synthetic.docx
+tests/materials/private/
+tests/artifacts/
 .wheelhouse/
 .research/
 build/
 certs/
 backups/
+models/
+fonts/

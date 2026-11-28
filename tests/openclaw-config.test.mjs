@@ -32,55 +32,12 @@ test('missing or weak token prevents gateway launch', () => {
   }
 });
 
-test('Yandex model URI, API key and data logging opt-out', () => {
-  const config = buildConfig({ ...env, YANDEX_FOLDER_ID: 'synthetic-folder', YANDEX_API_KEY: 'test-key' });
-  const provider = config.models.providers.yandex;
-  assert.equal(provider.baseUrl, 'https://ai.api.cloud.yandex.net/v1');
-  assert.equal(provider.models[0].id, 'gpt://synthetic-folder/aliceai-llm-flash');
-  assert.equal(provider.headers['x-data-logging-enabled'], 'false');
-  assert.equal(provider.apiKey, 'test-key');
-});
-
-test('GigaChat uses internal bridge with no direct model credentials', () => {
-  const config = buildConfig({ ...env, MODEL_BACKEND: 'gigachat', MODEL_BRIDGE_API_KEY: 'test-key' });
-  assert.equal(config.models.providers.gigachat.baseUrl, 'http://model-bridge:8001/v1');
-  assert.deepEqual(Object.keys(config.models.providers), ['gigachat']);
-  assert.equal(config.agents.defaults.models['gigachat/GigaChat-2'].streaming, false);
-});
-
-test('Z.AI uses the standard endpoint and only the chosen free model', () => {
-  const config = buildConfig({ ...env, MODEL_BACKEND: 'zai', ZAI_API_KEY: 'synthetic-zai-key' });
-  const provider = config.models.providers.zai;
-  assert.equal(provider.baseUrl, 'https://api.z.ai/api/paas/v4');
-  assert.equal(provider.apiKey, 'synthetic-zai-key');
-  assert.equal(provider.models[0].id, 'glm-4.7-flash');
-  assert.equal(config.agents.defaults.model.primary, 'zai/glm-4.7-flash');
+test('only the internal local backend is configured', () => {
+  const config = buildConfig(env);
+  assert.deepEqual(Object.keys(config.models.providers), ['local']);
+  assert.equal(config.models.providers.local.baseUrl, 'http://local-model:8080/v1');
   assert.deepEqual(config.agents.defaults.model.fallbacks, []);
-  assert.deepEqual(Object.keys(config.models.providers), ['zai']);
-  assert.equal(config.agents.defaults.thinkingDefault, 'off');
-  assert.equal(config.agents.defaults.timeoutSeconds, 120);
-  assert.deepEqual(config.agents.defaults.models['zai/glm-4.7-flash'].params.extra_body,
-    { thinking: { type: 'disabled' } });
-  assert.deepEqual(config.tools.deny, ['*']);
-});
-
-test('Z.AI allows the older free Flash but rejects paid or unrelated models', () => {
-  const config = buildConfig({ ...env, MODEL_BACKEND: 'zai', ZAI_MODEL: 'glm-4.5-flash' });
-  assert.equal(config.models.providers.zai.models[0].id, 'glm-4.5-flash');
-  for (const model of ['glm-4.7', 'glm-4.7-flashx', 'glm-5.3', 'llama', 'openrouter/free']) {
-    assert.throws(() => buildConfig({ ...env, MODEL_BACKEND: 'zai', ZAI_MODEL: model }));
-  }
-});
-
-test('Z.AI without a key can be configured for rule-only operation', () => {
-  const config = buildConfig({ ...env, MODEL_BACKEND: 'zai' });
-  assert.equal(config.models.providers.zai.apiKey, 'not-configured');
-  assert.deepEqual(config.agents.defaults.model.fallbacks, []);
-});
-
-test('only approved backends and model families', () => {
-  for (const backend of ['ollama', 'openrouter', 'generic']) {
+  for (const backend of ['yandex', 'gigachat', 'zai', 'unknown']) {
     assert.throws(() => buildConfig({ ...env, MODEL_BACKEND: backend }));
   }
-  assert.throws(() => buildConfig({ ...env, YANDEX_MODEL: 'llama-example' }));
 });

@@ -3,7 +3,7 @@ export const categoryNames = { formatting: 'Оформление', language: 'Я
 export const methodNames = { rule: 'Локальное правило', llm: 'Модель · нужна проверка', language_tool: 'LanguageTool · нужна проверка' };
 export const statusNames = { completed: 'Завершено', partial: 'Неполная проверка', processing: 'Обработка не завершена' };
 export const modeNames = { rules_only: 'Локальные проверки', hybrid: 'Правила и модель', rules_fallback: 'Локальные результаты · сбой модели' };
-export const outcomeNames = { pass: 'Без отклонений', violation: 'Отклонение', insufficient_data: 'Недостаточно данных' };
+export const outcomeNames = { pass: 'Без отклонений', violation: 'Отклонение', insufficient_data: 'Недостаточно данных', not_applicable: 'Не применяется', needs_review: 'Проверить вручную' };
 export const typeNames = { unspecified: 'Не указан', request: 'Запрос', response: 'Ответ', notification: 'Уведомление', cover_letter: 'Сопроводительное' };
 
 export function fileError(file, maxBytes = 5242880) {
@@ -44,15 +44,17 @@ export function fragmentLabel(value) {
   return location;
 }
 
-export function analysisFields(values) {
+
+
+export function analysisFields(values, capabilities) {
   const useModel = Boolean(values.use_llm);
-  if (useModel && !values.allow_external_transfer) throw new Error('Для модельной проверки подтвердите передачу данных именно этого запроса.');
   const fields = {
     use_llm: String(useModel),
-    use_language_checks: String(Boolean(values.use_language_checks)),
-    use_cache: String(Boolean(values.use_cache)),
-    allow_external_transfer: String(useModel && Boolean(values.allow_external_transfer)),
+    use_language_checks: String(values.use_language_checks !== false),
+    use_cache: String(values.use_cache !== false),
+    allow_external_transfer: 'false',
     document_type: values.document_type || 'unspecified',
+    policy_profile: values.policy_profile || 'office_instruction_letters',
   };
   for (const name of ['policy_profile', 'external_document_id', 'template_id']) {
     if (values[name]?.trim()) fields[name] = values[name].trim();
@@ -71,13 +73,12 @@ export function errorText(status, detail) {
   return typeof detail === 'string' ? detail.slice(0, 1500) : 'Не удалось выполнить запрос. Повторите позже.';
 }
 
-export function assistantFields(values) {
+export function assistantFields(values, capabilities) {
   const action = values.action || 'explain';
   const useModel = Boolean(values.use_llm);
   if (['question', 'rephrase'].includes(action) && !useModel) throw new Error('Для вопроса или формулировки нужна модель.');
-  if (useModel && !values.allow_external_transfer) throw new Error('Подтвердите передачу данных для этого запроса помощника.');
   const result = { finding_index: values.finding_index, action, use_llm: useModel,
-    allow_external_transfer: useModel && Boolean(values.allow_external_transfer) };
+    allow_external_transfer: false };
   if (action === 'question') {
     const question = values.question?.trim() || '';
     if (question.length < 3 || question.length > 1000) throw new Error('Введите вопрос от 3 до 1000 символов.');

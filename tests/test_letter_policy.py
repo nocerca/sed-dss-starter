@@ -60,7 +60,7 @@ def test_invalid_specification_fails_closed(tmp_path, mutation):
 
 def test_published_document_matches_catalog():
     policy = load_policy(ROOT / "config" / "letter_policy.json")
-    assert (ROOT / "docs" / "LETTER_POLICY.md").read_text(encoding="utf-8") == render_policy(policy)
+    assert (ROOT / "docs" / "RULES.md").read_text(encoding="utf-8") == render_policy(policy)
 
 
 def test_local_binding_and_inventory_do_not_transmit_or_copy_content(tmp_path, monkeypatch):
@@ -100,13 +100,7 @@ def test_local_binding_and_inventory_do_not_transmit_or_copy_content(tmp_path, m
 
 
 def test_private_material_is_excluded_from_repository_and_image():
-    ignored = (ROOT / ".gitignore").read_text(encoding="utf-8")
-    assert "examples/**" in ignored
-    exceptions = [line[1:] for line in ignored.splitlines() if line.startswith("!examples/")]
-    assert set(exceptions) == {"examples/README.md", "examples/postman_synthetic.docx"}
-    assert "examples" in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
-
-
-def test_inventory_rejects_missing_directory(tmp_path):
-    with pytest.raises(ValueError):
-        letters_inventory(tmp_path / "missing")
+    ignored = (ROOT / '.gitignore').read_text(encoding='utf-8').splitlines()
+    docker = (ROOT / '.dockerignore').read_text(encoding='utf-8').splitlines()
+    assert 'tests/materials/private/' in ignored
+    assert 'tests' in docker and 'models' in docker

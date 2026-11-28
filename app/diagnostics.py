@@ -20,6 +20,7 @@ CHECKS = {
     'ORG_DATE_FORMAT': 'дата письма', 'ORG_EXECUTOR_CONTACT': 'ФИО и телефон исполнителя',
     'ORG_SIGNATURE_FORBIDDEN_PREFIX': 'оформление должности подписанта',
     'ORG_RECIPIENT_COPY_LABEL': 'метка «Копия» перед адресатом',
+    'ORG_SIGNATURE_GAP': 'расстояние перед подписью',
 }
 MARGINS = {'left_mm': 'левое поле', 'right_mm': 'правое поле',
            'top_mm': 'верхнее поле', 'bottom_mm': 'нижнее поле'}
@@ -31,6 +32,7 @@ CHECK_ROLES = {
     'ORG_ATTACHMENT_FONT': 'attachment', 'ORG_SIGNATURE_FONT': 'signature',
     'ORG_SIGNATURE_FORBIDDEN_PREFIX': 'signature', 'ORG_EXECUTOR_FONT': 'executor',
     'ORG_EXECUTOR_SPACING': 'executor', 'ORG_EXECUTOR_CONTACT': 'executor',
+    'ORG_SIGNATURE_GAP': 'signature',
 }
 MISSING_ROLE = {
     'body': 'не установлены границы основного текста по приветствию или начальной фразе письма',
@@ -87,6 +89,11 @@ def policy_text(code: str, fragment: str | None, expected: dict, observed: dict,
     if outcome == 'pass':
         return f'{place.capitalize()}: проверка «{title}» не выявила отклонений в проверенных свойствах.', 'Правки по этой проверке не требуются.'
     if outcome == 'insufficient_data':
+        if code == 'ORG_SIGNATURE_GAP' and observed:
+            return (f'{place.capitalize()}: перед подписью найдено пустых абзацев: {observed["empty_paragraphs_before"]}. '
+                    'Физическое расстояние в три одинарных интервала не установлено без раскладки.',
+                    'Включите непечатаемые знаки в Word, проверьте пустые абзацы, интервалы до/после и высоту строки таблицы подписи. '
+                    'Сопоставьте расстояние с тремя одинарными интервалами; число пустых абзацев само по себе не является нарушением.')
         if not observed:
             role = CHECK_ROLES.get(code)
             why = MISSING_ROLE[role] if role else 'не извлечены свойства разделов документа'
@@ -150,7 +157,13 @@ def policy_text(code: str, fragment: str | None, expected: dict, observed: dict,
         action = ('Задайте для блока исполнителя режим «точно» и значение 12 пт.'
                   if code == 'ORG_EXECUTOR_SPACING' else
                   'Для этого абзаца выберите допустимый интервал; например, 12 пт в режиме «точно».')
-        return f'{place.capitalize()}: {title} — {spacing(observed)}, требуется {requirement}.', action
+        actual = ''
+        if observed.get('actual_line_step_pt') is not None:
+            low = observed.get('min_line_step_pt', observed['actual_line_step_pt'])
+            high = observed.get('max_line_step_pt', observed['actual_line_step_pt'])
+            actual = (f'; по локальной раскладке шаг строк — {number(low)}–{number(high)} пт, '
+                      f'одинарная строка — {number(observed.get("single_line_pt"))} пт')
+        return f'{place.capitalize()}: {title} — {spacing(observed)}{actual}; требуется {requirement}.', action
     if code == 'ORG_EXECUTOR_CONTACT':
         missing = [label for key, label in [('full_name_found', 'имя, отчество и фамилия'), ('phone_found', 'номер телефона')]
                    if observed.get(key) is False]
@@ -207,9 +220,13 @@ def local_warnings(document: ParsedDocument, policy: dict) -> list[str]:
     if not policy.get('profile'):
         warnings.append('Профиль инструкции не выбран: поля, кегль, абзацные отступы, даты и телефон исполнителя '
                         'по этой инструкции не проверялись. Для них передайте policy_profile=office_instruction_letters.')
+    elif policy.get('layout_available'):
+        warnings.append('Геометрия проверена по локальной раскладке LibreOffice при однозначном сопоставлении '
+                        'и доступных шрифтах. Результат может отличаться от Word. Положение исполнителя '
+                        'на последнем листе требует ручной сверки; отсутствие замечания не подтверждает полное соответствие.')
     else:
-        warnings.append('Нумерация со второй страницы, положение исполнителя внизу последнего листа и расстояние '
-                        'перед подписью не проверялись: физическая раскладка DOCX не вычисляется. Проверьте эти три пункта в Word.')
+        warnings.append('Локальная раскладка недоступна: нумерация страниц и физические промежутки '
+                        'не проверены. Проверьте их в Word; доступные структурные проверки сохранены.')
     images = [p for p in document.paragraphs if p.image_count]
     if images:
         count = sum(p.image_count for p in images)

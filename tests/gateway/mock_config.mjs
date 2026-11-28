@@ -2,6 +2,6 @@
 import { buildConfig as buildBaseConfig } from './base-config.mjs';
 export function buildConfig(env) {
   const config = buildBaseConfig(env);
-  config.models.providers.zai.baseUrl = 'http://mock-model:8002/api/paas/v4';
+  config.models.providers.local.baseUrl = 'http://mock-model:8002/v1';
   return config;
 }

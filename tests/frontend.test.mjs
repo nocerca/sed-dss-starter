@@ -10,8 +10,8 @@ test('upload rejects missing, empty, oversized and unsupported files', () => {
   assert.equal(fileError({ name: 'letter.DOCX', size: 10 }, 10), '');
 });
 
-test('model consent cannot be inferred from unrelated flags', () => {
-  assert.throws(() => analysisFields({ use_llm: true, use_cache: true }), /подтвердите/);
+test('local requests never enable external transfer', () => {
+  assert.equal(analysisFields({ use_llm: true }).allow_external_transfer, 'false');
   const fields = analysisFields({ use_llm: false, allow_external_transfer: true, use_language_checks: true, use_cache: true });
   assert.equal(fields.allow_external_transfer, 'false');
   assert.equal(fields.use_language_checks, 'true');
@@ -22,8 +22,8 @@ test('API fields omit empty optional values and keep explicit analysis options',
   assert.deepEqual(analysisFields({ use_llm: true, allow_external_transfer: true, use_cache: false,
     document_type: 'request', external_document_id: '  letter-1 ', template_id: '',
     policy_profile: 'office_instruction_letters' }), {
-    use_llm: 'true', allow_external_transfer: 'true', use_cache: 'false',
-    use_language_checks: 'false', document_type: 'request', external_document_id: 'letter-1',
+    use_llm: 'true', allow_external_transfer: 'false', use_cache: 'false',
+    use_language_checks: 'true', document_type: 'request', external_document_id: 'letter-1',
     policy_profile: 'office_instruction_letters',
   });
 });
@@ -58,14 +58,13 @@ test('local assistant excludes hidden text/question and never infers consent', (
   });
 });
 
-test('model assistant requires explicit consent and preserves the original finding index', () => {
-  assert.throws(() => assistantFields({ action: 'question', question: 'Почему?', use_llm: true }), /Подтвердите/);
+test('model assistant requires explicit mode and preserves the original finding index', () => {
   assert.throws(() => assistantFields({ action: 'question', question: 'Почему?' }), /нужна модель/);
   const payload = assistantFields({ finding_index: 3, action: 'question', question: ' Почему? ',
     use_llm: true, allow_external_transfer: true });
   assert.equal(payload.finding_index, 3);
   assert.equal(payload.question, 'Почему?');
-  assert.equal(payload.allow_external_transfer, true);
+  assert.equal(payload.allow_external_transfer, false);
 });
 
 test('rephrasing requires user text and bounds question/excerpt lengths', () => {

@@ -4,34 +4,12 @@ export function buildConfig(env) {
   if (!token || token.length < 32) {
     throw new Error('Нужен OPENCLAW_GATEWAY_TOKEN длиной не менее 32 символов');
   }
-  const backend = env.MODEL_BACKEND || 'yandex';
-  if (!['yandex', 'gigachat', 'zai'].includes(backend)) {
-    throw new Error('MODEL_BACKEND: допустимы только yandex, gigachat или zai');
+  if (env.MODEL_BACKEND && env.MODEL_BACKEND !== 'local') {
+    throw new Error('Поддерживается только локальная модель');
   }
-  // GigaChat OAuth is handled by the dedicated internal bridge, not by the API.
-  const modelId = backend === 'yandex'
-    ? `gpt://${env.YANDEX_FOLDER_ID || 'not-configured'}/${env.YANDEX_MODEL || 'aliceai-llm-flash'}`
-    : backend === 'zai'
-      ? (env.ZAI_MODEL || 'glm-4.7-flash')
-      : (env.GIGACHAT_MODEL || 'GigaChat-2');
-  if (backend === 'zai' && !['glm-4.7-flash', 'glm-4.5-flash'].includes(modelId)) {
-    throw new Error('ZAI_MODEL: допустимы только бесплатные glm-4.7-flash или glm-4.5-flash');
-  }
-  if (/llama|ollama/i.test(modelId)) {
-    throw new Error('Модели Llama и среда Ollama запрещены');
-  }
-  const provider = backend === 'yandex' ? {
-    baseUrl: 'https://ai.api.cloud.yandex.net/v1',
-    apiKey: env.YANDEX_API_KEY || 'not-configured',
-    headers: { 'x-data-logging-enabled': 'false' },
-  } : backend === 'zai' ? {
-    // Standard model API, not the paid Coding Plan endpoint.
-    baseUrl: 'https://api.z.ai/api/paas/v4',
-    apiKey: env.ZAI_API_KEY || 'not-configured',
-  } : {
-    baseUrl: 'http://model-bridge:8001/v1',
-    apiKey: env.MODEL_BRIDGE_API_KEY || 'not-configured',
-  };
+  const backend = 'local';
+  const modelId = 'Qwen2.5-1.5B-Instruct';
+  const provider = { baseUrl: 'http://local-model:8080/v1', apiKey: 'local-internal' };
   return {
     gateway: {
       mode: 'local', bind: 'lan', port: 18789,
@@ -57,11 +35,6 @@ export function buildConfig(env) {
         model: { primary: `${backend}/${modelId}`, fallbacks: [] },
         models: { [`${backend}/${modelId}`]: {
           streaming: false,
-          // Plugins are disabled. Do not rely on the bundled Z.AI plugin to
-          // translate thinkingDefault:off into the provider-specific payload.
-          ...(backend === 'zai' ? { params: {
-            extra_body: { thinking: { type: 'disabled' } },
-          } } : {}),
         } },
         thinkingDefault: 'off',
         workspace: '/home/node/.openclaw/workspace',
@@ -69,8 +42,8 @@ export function buildConfig(env) {
         startupContext: { enabled: false },
         heartbeat: { every: '0m' },
         compaction: { memoryFlush: { enabled: false } },
-        // Free API queues can take longer than the original 45-second limit.
-        timeoutSeconds: backend === 'zai' ? 120 : 45,
+        // CPU inference has a bounded, longer wait limit.
+        timeoutSeconds: 600,
       },
       entries: { 'sed-dss': { tools: { deny: ['*'] }, skills: [] } },
     },
@@ -86,8 +59,9 @@ export function buildConfig(env) {
       providers: {
         [backend]: {
           ...provider, api: 'openai-completions',
+          timeoutSeconds: 600,
           models: [{
-            id: modelId, name: { yandex: 'Yandex', gigachat: 'GigaChat', zai: 'Z.AI Flash' }[backend],
+            id: modelId, name: 'Локальная Qwen',
             reasoning: false, input: ['text'], contextWindow: 32000, maxTokens: 1600,
             compat: {
               supportsStore: false, supportsDeveloperRole: false,

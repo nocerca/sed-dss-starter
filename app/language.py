@@ -14,6 +14,7 @@ from app.schemas import Finding
 
 MAX_TEXT_UNITS = 20000
 MAX_RESPONSE_BYTES = 1024 * 1024
+ACRONYM_COMPOUND = re.compile(r'([А-ЯЁA-Z]{2,12})-([а-яё]{2,60})')
 
 
 class LanguageCheckError(RuntimeError):
@@ -30,7 +31,7 @@ class LanguageResult:
 
 def local_endpoint(settings: Settings) -> str:
     if not settings.language_tool_enabled:
-        raise LanguageCheckError("Локальные языковые проверки выключены; нужен профиль Docker language и LANGUAGE_TOOL_ENABLED=true")
+        raise LanguageCheckError("Локальные языковые проверки выключены; запустите сервис languagetool")
     try:
         url = urlsplit(settings.language_tool_base_url)
         valid = (url.scheme == "http" and url.hostname in {"languagetool", "localhost", "127.0.0.1", "::1"}
@@ -96,26 +97,53 @@ async def check_language(settings: Settings, document: ParsedDocument) -> Langua
     excerpt = document.text.encode("utf-16-le")[:MAX_TEXT_UNITS * 2].decode("utf-16-le", errors="ignore")
     if not excerpt.strip():
         return LanguageResult([], len(excerpt), False, "6.6")
+
+    async def request_matches(client, value):
+        async with client.stream('POST', endpoint, data={'language': 'ru', 'text': value}) as response:
+            response.raise_for_status()
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                body.extend(chunk)
+                if len(body) > MAX_RESPONSE_BYTES:
+                    raise LanguageCheckError('Ответ LanguageTool превысил лимит 1 МиБ; языковые результаты не приняты.')
+        payload = json.loads(body)
+        if not isinstance(payload, dict) or not str(payload.get('software', {}).get('version', '')).startswith('6.6'):
+            raise LanguageCheckError('Ответ не подтвердил версию LanguageTool 6.6; языковые замечания не приняты.')
+        return payload
+
     try:
         async with httpx.AsyncClient(timeout=settings.language_tool_timeout_seconds,
                                      trust_env=False, follow_redirects=False) as client:
-            async with client.stream("POST", endpoint, data={"language": "ru", "text": excerpt}) as response:
-                response.raise_for_status()
-                body = bytearray()
-                async for chunk in response.aiter_bytes():
-                    body.extend(chunk)
-                    if len(body) > MAX_RESPONSE_BYTES:
-                        raise LanguageCheckError("Ответ LanguageTool превысил лимит 1 МиБ; языковые результаты не приняты. Проверьте локальный сервер или повторите проверку меньшего фрагмента текста.")
-        payload = json.loads(body)
-        if not isinstance(payload, dict) or not str(payload.get("software", {}).get("version", "")).startswith("6.6"):
-            raise LanguageCheckError("Ответ не подтвердил версию LanguageTool 6.6; языковые замечания не приняты. Запустите контейнер languagetool из текущего Compose-файла.")
-        return LanguageResult(decode_matches(payload, excerpt, document), len(excerpt),
+            findings = decode_matches(await request_matches(client, excerpt), excerpt, document)
+            compounds = {f.evidence: ACRONYM_COMPOUND.fullmatch(f.evidence) for f in findings
+                         if f.code == 'LT_MORFOLOGIK_RULE_RU_RU' and ACRONYM_COMPOUND.fullmatch(f.evidence)}
+            if compounds:
+                suffixes = sorted({match[2] for match in compounds.values()})[:20]
+                probe = '\n'.join(suffixes)
+                checked = decode_matches(await request_matches(client, probe), probe, document)
+                unknown = {f.evidence: f for f in checked if f.code == 'LT_MORFOLOGIK_RULE_RU_RU'}
+                retained = []
+                for finding in findings:
+                    match = compounds.get(finding.evidence)
+                    if not match or match[2] not in suffixes:
+                        retained.append(finding)
+                        continue
+                    if match[2] not in unknown:
+                        continue  # The Russian suffix is known; the acronym is not a spelling error.
+                    suggestions = unknown[match[2]].recommendation.partition('движок предлагает: ')[2].split('; ')
+                    safe = [match[1] + '-' + word for word in suggestions
+                            if re.fullmatch(r'[А-Яа-яЁё-]{2,80}', word)]
+                    finding.recommendation = ('Проверьте написание второй части, сохранив аббревиатуру. ' +
+                                              ('Возможные варианты: ' + '; '.join(safe) if safe else 'Уточните термин по словарю.'))
+                    retained.append(finding)
+                findings = retained
+        return LanguageResult(findings, len(excerpt),
                               len(excerpt) < len(document.text), "6.6")
     except httpx.TimeoutException as exc:
         raise LanguageCheckError(
             f"LanguageTool не ответил за {settings.language_tool_timeout_seconds:g} с. "
             "Локальные правила сохранены, языковых результатов нет. Проверьте готовность контейнера languagetool "
-            "командой docker compose --profile language ps; после его запуска повторите анализ с новым Idempotency-Key."
+            "командой docker compose ps; после его запуска повторите анализ с новым Idempotency-Key."
         ) from exc
     except httpx.HTTPStatusError as exc:
         raise LanguageCheckError(
@@ -124,7 +152,7 @@ async def check_language(settings: Settings, document: ParsedDocument) -> Langua
         ) from exc
     except httpx.RequestError as exc:
         raise LanguageCheckError(
-            "Не удалось соединиться с локальным LanguageTool. Запустите docker compose --profile language up -d "
+            "Не удалось соединиться с локальным LanguageTool. Запустите docker compose up -d "
             "и проверьте, что API и languagetool подключены к внутренней сети language. Языковых результатов нет; остальные правила сохранены."
         ) from exc
     except (ValueError, TypeError, AttributeError) as exc:

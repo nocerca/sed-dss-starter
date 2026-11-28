@@ -1,0 +1,721 @@
+{
+  "info": {
+    "name": "SED-DSS — локальный API v1",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Ключ приложения из .env. Рабочая папка — корень проекта. Внешних моделей нет. Модельные операции запускаются отдельно; повторы после потери ответа требуют прежнего ключа и тела. docs/API.md."
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      {
+        "key": "key",
+        "value": "X-API-Key",
+        "type": "string"
+      },
+      {
+        "key": "value",
+        "value": "{{app_api_key}}",
+        "type": "string"
+      },
+      {
+        "key": "in",
+        "value": "header",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "report_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "analysis_key",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "assistant_key",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 — Сервис",
+      "item": [
+        {
+          "name": "Живость",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/health/live",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Готовность БД",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/health/ready",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Возможности",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/v1/capabilities"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 — Быстрая проверка",
+      "item": [
+        {
+          "name": "Проверить правила и язык",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{analysis_key}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/analyze",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "tests/materials/synthetic/postman_synthetic.docx"
+                },
+                {
+                  "key": "use_llm",
+                  "value": "false",
+                  "type": "text"
+                },
+                {
+                  "key": "use_cache",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "use_language_checks",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "policy_profile",
+                  "value": "office_instruction_letters",
+                  "type": "text"
+                },
+                {
+                  "key": "allow_external_transfer",
+                  "value": "false",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"analysis_key\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const report = pm.response.json(); if (report.id) pm.collectionVariables.set(\"report_id\", report.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Повторить прежнюю операцию",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{analysis_key}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/analyze",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "tests/materials/synthetic/postman_synthetic.docx"
+                },
+                {
+                  "key": "use_llm",
+                  "value": "false",
+                  "type": "text"
+                },
+                {
+                  "key": "use_cache",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "use_language_checks",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "policy_profile",
+                  "value": "office_instruction_letters",
+                  "type": "text"
+                },
+                {
+                  "key": "allow_external_transfer",
+                  "value": "false",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const report = pm.response.json(); if (report.id) pm.collectionVariables.set(\"report_id\", report.id);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 — Локальная агентская проверка",
+      "item": [
+        {
+          "name": "Проверить через OpenClaw и Qwen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{analysis_key}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/analyze",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "tests/materials/synthetic/postman_synthetic.docx"
+                },
+                {
+                  "key": "use_llm",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "use_cache",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "use_language_checks",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "policy_profile",
+                  "value": "office_instruction_letters",
+                  "type": "text"
+                },
+                {
+                  "key": "allow_external_transfer",
+                  "value": "false",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"analysis_key\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const report = pm.response.json(); if (report.id) pm.collectionVariables.set(\"report_id\", report.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Независимый новый расчёт без кэша",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{analysis_key}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/analyze",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "tests/materials/synthetic/postman_synthetic.docx"
+                },
+                {
+                  "key": "use_llm",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "use_cache",
+                  "value": "false",
+                  "type": "text"
+                },
+                {
+                  "key": "use_language_checks",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
+                  "key": "policy_profile",
+                  "value": "office_instruction_letters",
+                  "type": "text"
+                },
+                {
+                  "key": "allow_external_transfer",
+                  "value": "false",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"analysis_key\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const report = pm.response.json(); if (report.id) pm.collectionVariables.set(\"report_id\", report.id);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 — Отчёты и правила",
+      "item": [
+        {
+          "name": "История",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/v1/reports?limit=20&offset=0"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Открыть отчёт",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/v1/reports/{{report_id}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Правила",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/v1/rules"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Версии правила",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/v1/rules/CONTENT_VAGUE_DEADLINE/versions"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Удалить отчёт",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{base_url}}/api/v1/reports/{{report_id}}"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.environment.get(\"allow_delete\") !== \"true\") pm.execution.skipRequest();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 — Помощник",
+      "item": [
+        {
+          "name": "explain",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{assistant_key}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/{{report_id}}/assistant",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"finding_index\": 0, \"action\": \"explain\", \"use_llm\": false, \"allow_external_transfer\": false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"assistant_key\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "fix",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{assistant_key}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/{{report_id}}/assistant",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"finding_index\": 0, \"action\": \"fix\", \"use_llm\": false, \"allow_external_transfer\": false}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"assistant_key\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "question",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{assistant_key}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/{{report_id}}/assistant",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"finding_index\": 0, \"action\": \"question\", \"use_llm\": true, \"allow_external_transfer\": false, \"question\": \"Как уточнить замечание?\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"assistant_key\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "rephrase",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{assistant_key}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/reports/{{report_id}}/assistant",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"finding_index\": 0, \"action\": \"rephrase\", \"use_llm\": true, \"allow_external_transfer\": false, \"selected_text\": \"Просим направить учебные материалы.\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"assistant_key\", pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.oneOf([200,204]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

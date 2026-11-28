@@ -11,14 +11,15 @@ from app.config import Settings
 from app.providers import ProviderError, analyze_with_llm
 
 settings = Settings(
-    _env_file=None, llm_provider="openclaw", allow_external_llm=True,
+    _env_file=None, llm_provider="openclaw", allow_local_llm=False,
     openclaw_api_key="test-gateway-token-not-a-real-secret-0000",
 )
 try:
     asyncio.run(analyze_with_llm(settings, "Несогласованный синтетический запрос", []))
-    raise AssertionError("Request consent must be required")
+    raise AssertionError("Server enable must be required")
 except ProviderError:
     pass
+settings.allow_local_llm = True
 for marker in ("FIRST_SYNTHETIC_MARKER", "SECOND_SYNTHETIC_MARKER"):
     result = asyncio.run(analyze_with_llm(
         settings, marker + " Просим направить учебные материалы.", [], allow_external_transfer=True,
@@ -30,7 +31,8 @@ assert httpx.get("http://mock-model:8002/state", trust_env=False).json()["calls"
 headers = {"X-API-Key": "synthetic-api-key", "Idempotency-Key": uuid4().hex}
 letter = synthetic_docx()
 form = {"external_document_id": "PRIVATE-SED-ID", "document_type": "request",
-        "use_llm": "true", "allow_external_transfer": "true"}
+        "use_llm": "true", "allow_external_transfer": "true", "use_language_checks": "false",
+        "policy_profile": "none"}  # This isolated harness checks model transport, not page layout.
 
 
 def post_report():
@@ -45,7 +47,7 @@ assert any(response.status_code == 200 for response in responses)
 report = next(response.json() for response in responses if response.status_code == 200)
 assert report["mode"] == "hybrid" and report["status"] == "completed"
 assert report["external_document_id"] == "PRIVATE-SED-ID"
-assert report["ruleset_version"] == "letters-0.5.0"
+assert report["ruleset_version"] == "letters-0.7.4"
 assert report["metrics"]["llm_validation"]["added_to_report"] == 1
 assert report["metrics"]["timings_ms"]["llm_gateway_ms"] >= 0
 assert post_report().json()["id"] == report["id"]
@@ -58,9 +60,9 @@ cached = httpx.post('http://api:8000/api/v1/analyze', headers=alias_headers, dat
 assert cached.status_code == 200 and cached.headers['Analysis-Cache'] == 'hit'
 assert cached.json()['id'] == report['id']
 assert httpx.get('http://mock-model:8002/state', trust_env=False).json()['calls'] == 3
-denied = httpx.post("http://api:8000/api/v1/analyze", headers={"X-API-Key": "synthetic-api-key"},
+denied = httpx.post("http://api:8000/api/v1/analyze", headers={"X-API-Key": "wrong-key"},
                     files={"file": ("synthetic.docx", letter)}, data={"use_llm": "true"}, trust_env=False)
-assert denied.status_code == 409
+assert denied.status_code == 401
 assert httpx.get("http://mock-model:8002/state", trust_env=False).json()["calls"] == 3
 assert httpx.get(f"http://api:8000/api/v1/reports/{report['id']}", headers=headers, trust_env=False).status_code == 200
 assistant_url = f"http://api:8000/api/v1/reports/{report['id']}/assistant"

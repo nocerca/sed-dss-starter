@@ -9,8 +9,6 @@ __pycache__
 **/__pycache__
 *.pyc
 tests
-examples
-postman
 docs
 .vscode
 sed_dss.egg-info
@@ -20,3 +18,5 @@ build
 dist
 certs
 backups
+models
+fonts

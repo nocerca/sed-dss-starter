@@ -45,3 +45,16 @@ def test_github_tokens_are_rejected_without_reading_environment(repository):
     stage(repository, 'config.txt', 'ghp_' + 'A' * 36)
     with pytest.raises(ValueError, match='Credential'):
         check_release(repository)
+
+
+def test_candidate_tree_checks_untracked_files_without_staging_and_omits_deleted(repository):
+    old = stage(repository, 'old.txt', 'old content')
+    old.unlink()
+    (repository / '.gitignore').write_text('private/\n.env\n', encoding='utf-8')
+    (repository / 'private').mkdir()
+    (repository / 'private/source.docx').write_bytes(b'synthetic ignored source')
+    (repository / 'new.txt').write_text('new content', encoding='utf-8')
+    assert check_release(repository, worktree=True) == 2
+    (repository / 'new.txt').write_text('ghp_' + 'B' * 36, encoding='utf-8')
+    with pytest.raises(ValueError, match='Credential'):
+        check_release(repository, worktree=True)

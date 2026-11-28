@@ -1,0 +1,159 @@
+{
+  "anyOf": [
+    {
+      "properties": {
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/LLMFinding"
+          },
+          "maxItems": 2,
+          "title": "Findings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "findings"
+      ],
+      "title": "LLMFindings",
+      "type": "object",
+      "additionalProperties": false
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "completed",
+            "insufficient_data"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "answer": {
+          "maxLength": 4000,
+          "minLength": 3,
+          "title": "Answer",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 6,
+          "title": "Steps",
+          "type": "array"
+        },
+        "suggestion": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 3,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Suggestion"
+        },
+        "source_refs": {
+          "items": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 3,
+          "title": "Source Refs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "status",
+        "answer"
+      ],
+      "title": "AssistantModelOutput",
+      "type": "object"
+    }
+  ],
+  "$defs": {
+    "LLMFinding": {
+      "properties": {
+        "claim_type": {
+          "default": "text_issue",
+          "enum": [
+            "text_issue",
+            "missing_content",
+            "visual_issue",
+            "normative_requirement"
+          ],
+          "title": "Claim Type",
+          "type": "string"
+        },
+        "code": {
+          "default": "SEMANTIC",
+          "maxLength": 90,
+          "minLength": 1,
+          "title": "Code",
+          "type": "string"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "language",
+            "content",
+            "formatting"
+          ]
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "critical"
+          ]
+        },
+        "message": {
+          "maxLength": 160,
+          "minLength": 3,
+          "title": "Message",
+          "type": "string"
+        },
+        "evidence": {
+          "maxLength": 100,
+          "minLength": 3,
+          "title": "Evidence",
+          "type": "string"
+        },
+        "recommendation": {
+          "maxLength": 240,
+          "title": "Recommendation",
+          "type": "string"
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 255
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "category",
+        "severity",
+        "message",
+        "evidence",
+        "recommendation"
+      ],
+      "title": "LLMFinding",
+      "type": "object",
+      "additionalProperties": false
+    }
+  }
+}

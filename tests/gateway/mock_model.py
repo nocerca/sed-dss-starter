@@ -29,10 +29,9 @@ class Handler(BaseHTTPRequestHandler):
         wire = json.dumps(body, ensure_ascii=False)
         assistant = 'untrusted_finding' in wire
         valid = (
-            self.path == "/api/paas/v4/chat/completions"
-            and self.headers.get("Authorization") == "Bearer synthetic-zai-api-key"
-            and body.get("model") == "glm-4.7-flash"
-            and body.get("thinking") == {"type": "disabled"}
+            self.path == "/v1/chat/completions"
+            and self.headers.get("Authorization") == "Bearer local-internal"
+            and body.get("model") == "Qwen2.5-1.5B-Instruct"
             and not body.get("tools")
             and (assistant or ('untrusted_letter' in wire and 'untrusted_structure' in wire))
             and not ("SECOND_SYNTHETIC_MARKER" in json.dumps(body) and "FIRST_SYNTHETIC_MARKER" in json.dumps(body))
@@ -54,7 +53,7 @@ class Handler(BaseHTTPRequestHandler):
                         'steps': [], 'suggestion': None, 'source_refs': []}
         completion = {
             "id": "synthetic-response", "object": "chat.completion", "created": 0,
-            "model": "glm-4.7-flash", "choices": [{
+            "model": "Qwen2.5-1.5B-Instruct", "choices": [{
                 "index": 0, "finish_reason": "stop",
                 "message": {"role": "assistant", "content": json.dumps(findings, ensure_ascii=False)},
             }], "usage": {"prompt_tokens": 10, "completion_tokens": 10, "total_tokens": 20},
@@ -62,7 +61,7 @@ class Handler(BaseHTTPRequestHandler):
         if body.get("stream"):
             event = {
                 "id": "synthetic-response", "object": "chat.completion.chunk", "created": 0,
-                "model": "glm-4.7-flash", "choices": [{
+                "model": "Qwen2.5-1.5B-Instruct", "choices": [{
                     "index": 0, "delta": {"role": "assistant", "content": json.dumps(findings, ensure_ascii=False)},
                     "finish_reason": None,
                 }],

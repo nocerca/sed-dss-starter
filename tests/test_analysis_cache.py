@@ -4,7 +4,6 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import delete
-from test_api import document_file
 
 from app.analysis_cache import AnalysisCache
 from app.config import get_settings
@@ -12,6 +11,7 @@ from app.db import SessionLocal
 from app.language import LanguageResult
 from app.models import AnalysisRun, KnowledgeDocument, RuleDefinition
 from app.providers import ProviderError
+from tests.test_api import document_file
 
 
 def test_cache_ttl_capacity_and_busy_state_never_retain_document_content():
@@ -52,7 +52,7 @@ def test_pending_capacity_and_failed_owner_are_released():
 def enable_model(monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, 'llm_provider', 'openclaw')
-    monkeypatch.setattr(settings, 'allow_external_llm', True)
+    monkeypatch.setattr(settings, 'allow_local_llm', True)
     calls = []
     async def model(*args, **kwargs):
         calls.append(1)
@@ -93,8 +93,7 @@ def test_cache_never_bypasses_authentication_or_external_consent(client, headers
     file = document_file()
     assert send(client, headers, file).status_code == 200
     assert send(client, {}, file).status_code == 401
-    assert send(client, headers, file, allow_external_transfer=False).status_code == 409
-    monkeypatch.setattr(get_settings(), 'allow_external_llm', False)
+    monkeypatch.setattr(get_settings(), 'allow_local_llm', False)
     assert send(client, headers, file).status_code == 409
     assert len(calls) == 1
 
@@ -108,11 +107,11 @@ def test_changes_to_bytes_metadata_profile_model_and_rule_state_invalidate(clien
                           (file, {'external_document_id': 'OTHER-LOCAL-ID'}),
                           (file, {'document_type': 'response'}),
                           (file, {'template_id': 'other-template'}),
-                          (file, {'policy_profile': 'office_instruction_letters'})]:
+                          (file, {'use_language_checks': False})]:
         response = send(client, headers, changed, **form)
         assert response.status_code == 200 and response.headers['Analysis-Cache'] == 'miss'
         assert response.json()['id'] != baseline
-    monkeypatch.setattr(get_settings(), 'zai_model', 'different-test-model')
+    monkeypatch.setattr(get_settings(), 'llm_timeout_seconds', 631)
     assert send(client, headers, file).headers['Analysis-Cache'] == 'miss'
     with SessionLocal() as db:
         rule = db.get(RuleDefinition, 'CONTENT_VAGUE_DEADLINE')
@@ -189,7 +188,7 @@ def test_local_language_reuse_and_fast_rule_only_bypass(client, headers, monkeyp
         assert response.headers['Analysis-Cache'] == expected
         assert response.json()['provider'] == 'none'
     assert len(calls) == 1
-    response = client.post('/api/v1/analyze', headers=headers, files={'file': file})
+    response = client.post('/api/v1/analyze', headers=headers, files={'file': file}, data={'use_language_checks': False})
     assert response.headers['Analysis-Cache'] == 'bypass'
 
 

@@ -110,9 +110,7 @@ function clearSession() {
   $('#rule-search').value = '';
   $('#connection-label').textContent = 'Подключить';
   $('#connection-dot').classList.remove('connected');
-  $('#external-consent').checked = false;
   $('#model-check').checked = false;
-  $('#language-check').checked = false;
   updateCapabilities();
 }
 
@@ -158,26 +156,20 @@ async function connect(event) {
 
 function updateCapabilities() {
   const caps = state.capabilities;
-  const languageAvailable = Boolean(caps?.local_language_checks_available);
-  const modelAvailable = Boolean(caps?.external_llm_enabled && caps?.current_provider === 'openclaw');
-  $('#language-check').disabled = !languageAvailable;
+  const modelAvailable = Boolean(caps?.local_llm_enabled && caps?.current_provider === 'openclaw');
   $('#model-check').disabled = !modelAvailable;
-  if (!languageAvailable) $('#language-check').checked = false;
   if (!modelAvailable) $('#model-check').checked = false;
-  $('#language-help').textContent = !caps ? 'Локальный LanguageTool. Доступность — после подключения.' : languageAvailable ? 'Локальный LanguageTool · текст не передаётся внешней модели.' : 'LanguageTool не включён на сервере. Доступны остальные проверки.';
-  $('#model-help').textContent = !caps ? 'Модель через OpenClaw. Доступность — после подключения.' : modelAvailable ? 'Внешняя модель через OpenClaw · нужно согласие на передачу.' : 'Модельная обработка выключена на сервере.';
+  $('#model-help').textContent = modelAvailable ? 'Локальная Qwen через OpenClaw. Проверка может занять несколько минут.' : 'Модель выключена на сервере.';
   $('#upload-limit').textContent = `DOCX · до ${formatBytes(caps?.max_document_bytes || 5242880)}`;
-  if (caps && !caps.policy_profiles?.includes('office_instruction_letters')) $('#policy-profile').value = '';
   $('#cache-check').disabled = Boolean(caps && !caps.analysis_cache?.enabled);
   updateModel();
 }
 
 function updateModel() {
   const enabled = $('#model-check').checked;
-  $('#consent-box').hidden = !enabled;
-  $('#external-consent').required = enabled;
-  if (!enabled) $('#external-consent').checked = false;
-  $('#privacy-label').textContent = enabled ? 'Передача модели — с вашего согласия' : 'Проверка без внешней модели';
+  $('#privacy-label').textContent = enabled
+    ? 'Локальная обработка Qwen'
+    : 'Проверка без внешней модели';
 }
 
 function selectFile(file) {
@@ -190,7 +182,6 @@ function selectFile(file) {
   state.pending = null;
   $('#selected-file').hidden = !state.file;
   $('#dropzone-idle').hidden = Boolean(state.file);
-  $('#external-consent').checked = false;
   if (state.file) {
     $('#selected-filename').textContent = state.file.name;
     $('#selected-filesize').textContent = `${formatBytes(state.file.size)} · готов к проверке`;
@@ -199,11 +190,10 @@ function selectFile(file) {
 
 function readForm() {
   return analysisFields({
-    use_llm: $('#model-check').checked, use_language_checks: $('#language-check').checked,
-    use_cache: $('#cache-check').checked, allow_external_transfer: $('#external-consent').checked,
-    policy_profile: $('#policy-profile').value, document_type: $('#document-type').value,
+    use_llm: $('#model-check').checked,
+    use_cache: $('#cache-check').checked, document_type: $('#document-type').value,
     external_document_id: $('#external-id').value, template_id: $('#template-id').value,
-  });
+  }, state.capabilities);
 }
 
 function setBusy(busy, model = false) {
@@ -243,7 +233,6 @@ async function analyze(event) {
   for (const [name, value] of Object.entries(fields)) payload.append(name, value);
   const model = fields.use_llm === 'true';
   // Consent is consumed by this Send, including failed requests.
-  $('#external-consent').checked = false;
   showError('#analysis-error');
   setBusy(true, model);
   const started = performance.now();
@@ -282,7 +271,6 @@ function newAnalysis() {
   state.pending = null;
   $('#selected-file').hidden = true;
   $('#dropzone-idle').hidden = false;
-  $('#external-consent').checked = false;
   setView('analyze');
   window.scrollTo({ top: 0, behavior: 'instant' });
   $('#file-input').focus({ preventScroll: true });
@@ -350,7 +338,7 @@ function renderAudit(checks) {
   const outcomes = checks.results || [];
   const list = node('div');
   const select = node('select', { 'aria-label': 'Фильтр результатов проверок' },
-    ...[['all', 'Все результаты'], ['violation', 'Отклонения'], ['insufficient_data', 'Недостаточно данных'], ['pass', 'Без отклонений']].map(([value, text]) => node('option', { value, text })));
+    ...[['all', 'Все результаты'], ['violation', 'Отклонения'], ['needs_review', 'Проверить вручную'], ['insufficient_data', 'Недостаточно данных'], ['not_applicable', 'Не применяется'], ['pass', 'Без отклонений']].map(([value, text]) => node('option', { value, text })));
   const counts = checks.counts || {};
   const toolbar = node('div', { class: 'audit-toolbar' }, node('div', { class: 'audit-counts' },
     ...Object.entries(outcomeNames).map(([code, name]) => node('span', { text: `${name}: ${counts[code] || 0}` }))), select);
@@ -415,6 +403,12 @@ function renderReport() {
   if (warnings.length) main.append(reportSection(`Ограничения и предупреждения · ${warnings.length}`, 'info', node('ul', { class: 'warning-list' }, ...warnings.map((warning) => node('li', { text: warning }))), report.status === 'partial'));
   const policy = report.metrics?.policy_checks;
   if (policy?.results?.length) main.append(reportSection(`Все результаты проверок · ${policy.results.length}`, 'book', renderAudit(policy)));
+  if (policy?.manual_review?.length) main.append(reportSection(`Проверить вручную · ${policy.manual_review.length}`, 'book',
+    node('div', {}, node('p', { text: 'Эти требования требуют отдельной сверки человеком; языковые рекомендации показаны среди замечаний. Этот список не входит в число обнаруженных нарушений.' }),
+      ...policy.manual_review.map(item => node('details', { class: 'audit-row' },
+        node('summary', { text: `${item.code} · требуется проверка` }),
+        node('div', { class: 'audit-row-content' }, node('p', { text: item.requirement }),
+          detailBlock('Когда применяется', item.applies_when), detailBlock('Ограничения', item.limitations)))))));
   const timing = report.metrics?.timings_ms?.total_before_final_save_ms;
   const sidebar = node('aside', { class: 'report-sidebar', 'aria-label': 'Сведения об отчёте' }, node('h2', { text: 'О проверке' }));
   const pairs = [
@@ -556,8 +550,6 @@ $('#disconnect-button').addEventListener('click', () => { clearSession(); $('#co
 $('#analysis-form').addEventListener('submit', analyze);
 $('#file-input').addEventListener('change', (event) => { if (event.target.files[0]) selectFile(event.target.files[0]); });
 $('#model-check').addEventListener('change', updateModel);
-$('#policy-profile').addEventListener('change', () => { $('#profile-help').textContent = $('#policy-profile').value ? 'Профиль предоставленной инструкции: реализованные проверки оформления и реквизитов, вместе с базовыми эвристиками.' : 'Пять локальных эвристик. Профиль инструкции можно выбрать отдельно.'; });
-$('#analysis-fields').addEventListener('change', (event) => { if (event.target.id !== 'external-consent') $('#external-consent').checked = false; });
 const dropzone = $('#dropzone');
 for (const name of ['dragenter', 'dragover']) dropzone.addEventListener(name, (event) => { event.preventDefault(); if (!state.busy) dropzone.classList.add('dragging'); });
 for (const name of ['dragleave', 'drop']) dropzone.addEventListener(name, (event) => { event.preventDefault(); dropzone.classList.remove('dragging'); });

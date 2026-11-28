@@ -80,6 +80,8 @@ class ParagraphInfo:
     line_spacing_value: float | None = None
     line_spacing_mode: str | None = None
     numbered: bool = False
+    space_before_pt: float | None = None
+    space_after_pt: float | None = None
 
 
 @dataclass(frozen=True)
@@ -160,7 +162,18 @@ def _effective_format(run: Run, paragraph: Paragraph, name: str):
             if value is not None:
                 return value
             style = style.base_style
-    return None
+    defaults = paragraph.part.package.main_document_part.document.styles.element.xpath(
+        './w:docDefaults/w:rPrDefault/w:rPr')
+    if defaults:
+        from copy import deepcopy
+
+        from docx.oxml import OxmlElement
+        element = OxmlElement('w:r')
+        element.append(deepcopy(defaults[0]))
+        value = getattr(Run(element, paragraph).font, name)
+        if value is not None:
+            return value
+    return False if name in {'bold', 'italic'} else None
 
 
 def _paragraph_property(paragraph: Paragraph, name: str):
@@ -175,6 +188,17 @@ def _paragraph_property(paragraph: Paragraph, name: str):
         if value is not None:
             return value
         style = style.base_style
+    defaults = paragraph.part.package.main_document_part.document.styles.element.xpath(
+        './w:docDefaults/w:pPrDefault/w:pPr')
+    if defaults:
+        from copy import deepcopy
+
+        from docx.oxml import OxmlElement
+        element = OxmlElement('w:p')
+        element.append(deepcopy(defaults[0]))
+        value = getattr(Paragraph(element, paragraph._parent).paragraph_format, name)
+        if value is not None:
+            return value
     return None
 
 
@@ -196,6 +220,13 @@ def _paragraph_properties(paragraph: Paragraph) -> dict:
     )
     first_line = _paragraph_property(paragraph, "first_line_indent")
     left = _paragraph_property(paragraph, "left_indent")
+    numbered = any(item is not None and item.find(qn('w:numPr')) is not None for item in properties)
+    # OOXML's ordinary paragraph default is zero, after the complete style/default chain.
+    # Character-based or numbered indents still require their own layout interpretation.
+    if not numbered and not unsupported_indent:
+        from docx.shared import Mm
+        first_line = first_line if first_line is not None else Mm(0)
+        left = left if left is not None else Mm(0)
     spacing = _paragraph_property(paragraph, "line_spacing")
     mode = _paragraph_property(paragraph, "line_spacing_rule")
     if spacing is None:
@@ -212,7 +243,9 @@ def _paragraph_properties(paragraph: Paragraph) -> dict:
         "first_line_indent_mm": None if first_line is None or unsupported_indent else round(first_line.mm, 3),
         "left_indent_mm": None if left is None or unsupported_indent else round(left.mm, 3),
         "line_spacing_value": spacing_value, "line_spacing_mode": spacing_mode,
-        "numbered": any(item is not None and item.find(qn("w:numPr")) is not None for item in properties),
+        "numbered": numbered,
+        "space_before_pt": (value.pt if (value := _paragraph_property(paragraph, 'space_before')) is not None else None),
+        "space_after_pt": (value.pt if (value := _paragraph_property(paragraph, 'space_after')) is not None else None),
     }
 
 
@@ -252,6 +285,11 @@ def _parse_docx(data: bytes) -> ParsedDocument:
             raise DocumentParseError("Превышена допустимая вложенность таблиц DOCX")
         block_index = 0
         for child in element:
+            if child.tag in {qn('w:sdt'), qn('w:sdtContent'), qn('w:customXml')}:
+                # Whole-block controls need their own structural address.
+                walk(container, child, f'{path}/control[{block_index}]', location, depth + 1, section_index)
+                block_index += 1
+                continue
             if child.tag == qn("w:p"):
                 paragraph = Paragraph(child, container)
                 fragment_id = f"{path}/p[{block_index}]"
@@ -275,7 +313,7 @@ def _parse_docx(data: bytes) -> ParsedDocument:
                     font_names=tuple(sorted({run.font_name for run in runs if run.font_name})),
                     fragment_id=fragment_id, location=location,
                     style=paragraph.style.style_id if paragraph.style is not None else None,
-                    alignment=paragraph.alignment.name if paragraph.alignment is not None else None,
+                    alignment=(value.name if (value := _paragraph_property(paragraph, 'alignment')) is not None else 'LEFT'),
                     runs=tuple(runs), fields=_read_fields(paragraph, fragment_id), section_index=section_index,
                     heading_level=_heading_level(paragraph),
                     image_count=sum(1 for node in child.iter() if node.tag in {qn("a:blip"), "{urn:schemas-microsoft-com:vml}imagedata"}),

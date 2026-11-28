@@ -4,6 +4,7 @@
 """
 import re
 from dataclasses import dataclass
+
 from app.models import KnowledgeDocument
 
 

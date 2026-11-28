@@ -1,8 +1,8 @@
 import pytest
-from test_document_context import parsed
-from test_providers import candidate
 
 from app.providers import verify_findings
+from tests.test_document_context import parsed
+from tests.test_providers import candidate
 
 
 @pytest.mark.parametrize("change,reason", [

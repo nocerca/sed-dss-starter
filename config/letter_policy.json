@@ -1,10 +1,10 @@
 {
   "profile_id": "office_instruction_letters",
-  "version": "1.1.0",
+  "version": "2.0.4",
   "runtime_enabled": true,
   "scope": "Исходящие служебные письма организации, для которой владелец подтвердил применение предоставленной инструкции. Не универсальный профиль ГОСТ.",
   "source_alias": "owner_supplied_office_instruction",
-  "source_binding": "examples/private/policy/source_binding.json",
+  "source_binding": "tests/materials/private/policy/source_binding.json",
   "baseline_examples_are_gold": false,
   "outcomes": [
     "pass",
@@ -249,14 +249,14 @@
       ]
     },
     "III.7.5": {
-      "label": "Глава III, п. 7.5: этикетные фразы и изложение",
+      "label": "Глава III, п. 7.5: этикет и форма изложения",
       "paragraphs": [
         590,
         591
       ]
     },
     "III.7.8": {
-      "label": "Глава III, п. 7.8: экземпляры и электронное согласование",
+      "label": "Глава III, п. 7.8: экземпляры и согласование проекта",
       "paragraphs": [
         597,
         598,
@@ -275,6 +275,14 @@
       "label": "Глава III, п. 7.10: список рассылки",
       "paragraphs": [
         603
+      ]
+    },
+    "III.7.7": {
+      "label": "Глава III, п. 7.7: сроки подготовки ответов",
+      "paragraphs": [
+        594,
+        595,
+        596
       ]
     }
   },
@@ -395,7 +403,8 @@
         "family": "Times New Roman",
         "size_pt": 14,
         "bold": false
-      }
+      },
+      "implementation_scope": "Проверяются эффективные гарнитура, размер и насыщенность распознанного адресата и соседней расшифровки/контактных строк. Правое положение блока и его выравнивание внутри таблицы требуют ручной сверки; pass относится только к шрифту."
     },
     {
       "id": "ORG_SUBJECT_FONT",
@@ -485,10 +494,11 @@
       "sources": [
         "III.3.signature"
       ],
-      "method": "rendering",
+      "method": "local_rendered_layout",
       "expected": {
         "gap_single_line_intervals": 3
-      }
+      },
+      "implementation_scope": "Только перед первой распознанной подписью: разница базовых линий соседних блоков относительно измеренной одинарной строки подписи. Допуск 0,15 интервала технический. Для последующих подписантов действует отдельное правило. Неоднозначность, подмена/неизвестный шрифт или разные страницы дают insufficient_data; совпадение с Word не гарантируется."
     },
     {
       "id": "ORG_SUBJECT_TEXT_GAP",
@@ -500,11 +510,12 @@
       "sources": [
         "III.3.text"
       ],
-      "method": "rendering",
+      "method": "local_rendered_layout",
       "expected": {
         "min_intervals": 1,
         "max_intervals": 3
-      }
+      },
+      "implementation_scope": "Раскладка LibreOffice: однозначное сопоставление блоков, точные шрифты и измеренная высота одинарной строки. Допуск расстояния 0,15 строки — технический, не норма инструкции. Подмена шрифта/разрыв страниц даёт insufficient_data; совпадение с Word не заявляется."
     },
     {
       "id": "ORG_SIGNATURE_POSITION",
@@ -520,7 +531,8 @@
       "expected": {
         "job_line_pt": 12,
         "job_alignment": "left"
-      }
+      },
+      "implementation_scope": "Левое выравнивание и интервал 12 пт по эффективным свойствам; по раскладке — начало должности у левого поля (допуск 1 мм), расшифровка на базовой линии последней строки (2 пт) и у правого поля (1 мм). Допуски технические. Неизвестные свойства/несопоставленная расшифровка не подтверждают полное выполнение."
     },
     {
       "id": "ORG_SIGNATURE_INITIALS",
@@ -549,12 +561,13 @@
         "III.3.text",
         "III.7.4"
       ],
-      "method": "rendering",
+      "method": "local_rendered_layout",
       "expected": {
         "start_page": 2,
         "position": "top_center",
         "numerals": "arabic"
-      }
+      },
+      "implementation_scope": "В локальной раскладке со второй страницы ищется номер фактической страницы в верхней области до 65 пт и в пределах 8 пт от центра; это техническое распознавание, не нормативные размеры. Изображение в этой области без читаемого номера даёт insufficient_data. Пагинация Word не подтверждается."
     },
     {
       "id": "ORG_DATE_FORMAT",
@@ -574,7 +587,8 @@
           "russian_verbal_dmy"
         ],
         "numeric_year_digits": 4
-      }
+      },
+      "implementation_scope": "Даты в шапке, включая метку «Дата:», неправильные разделители и словесные формы, выделяются до проверки формата. Входящая ссылка и упоминания в основном тексте не подменяют дату письма."
     },
     {
       "id": "ORG_JOINT_DOCUMENT_DATE",
@@ -621,7 +635,8 @@
       "method": "sed_metadata",
       "expected": {
         "reference_position": "body_start"
-      }
+      },
+      "implementation_scope": "Сравниваются явно распознанные даты и номера входящих ссылок в шапке и начале текста. Несовпадение даёт needs_review в категории content с обоими наблюдениями; несколько ссылок могут быть допустимы, правильные реквизиты и входящая карточка не выдумываются."
     },
     {
       "id": "ORG_RECIPIENT_COUNT",
@@ -755,13 +770,14 @@
       "sources": [
         "III.3.signature"
       ],
-      "method": "rendering",
+      "method": "local_rendered_layout",
       "expected": {
         "accepted_intervals": [
           1,
           2
         ]
-      }
+      },
+      "implementation_scope": "Вертикальная последовательность распознанных подписантов: расстояние базовых линий относительно измеренной одинарной строки. Технический допуск 0,1 интервала. Только однозначные блоки на одной странице и доступные точные шрифты."
     },
     {
       "id": "ORG_EXECUTOR_CONTACT",
@@ -781,7 +797,8 @@
           "executor_phone"
         ],
         "logical_position": "last_page_bottom_left"
-      }
+      },
+      "implementation_scope": "Проверяются ФИО и телефон в распознанном блоке и соседних контактных строках того же контейнера. Изображения не читаются. Физическое положение внизу слева последнего листа не подтверждается этой проверкой и остаётся ручным."
     },
     {
       "id": "ORG_ATTACHMENT_DETAILS",
@@ -809,7 +826,8 @@
       "method": "rendering",
       "expected": {
         "left_offset_mm": 12.5
-      }
+      },
+      "implementation_scope": "Проверяется начало отметки по эффективным отступам обычного абзаца; таблицы/табуляция требуют раскладки. Вертикальный порядок сохраняется структурно."
     },
     {
       "id": "ORG_LETTER_LANGUAGE",
@@ -838,7 +856,8 @@
       "method": "role_aware_docx",
       "expected": {
         "closing_required": false
-      }
+      },
+      "implementation_scope": "Проверяется завершающий знак распознанного обращения и форма отдельной заключительной фразы. Отсутствие необязательных фраз не является нарушением; их физическое расположение требует ручной сверки."
     },
     {
       "id": "ORG_FINANCIAL_SEAL",
@@ -949,10 +968,11 @@
       "sources": [
         "III.3.text"
       ],
-      "method": "language_tool",
+      "method": "bounded_local_heuristic",
       "expected": {
         "verified": false
-      }
+      },
+      "implementation_scope": "Рекомендательная проверка известных буквальных шаблонов; finding и исход needs_review не являются установленным нормативным нарушением."
     },
     {
       "id": "LANG_BALANCED_MARKS",
@@ -964,10 +984,11 @@
       "sources": [
         "III.3.text"
       ],
-      "method": "language_tool",
+      "method": "bounded_local_heuristic",
       "expected": {
         "verified": false
-      }
+      },
+      "implementation_scope": "Рекомендательная проверка известных буквальных шаблонов; finding и исход needs_review не являются установленным нормативным нарушением."
     },
     {
       "id": "LANG_BUSINESS_CLARITY",
@@ -979,10 +1000,29 @@
       "sources": [
         "III.3.text"
       ],
-      "method": "human_review",
+      "method": "bounded_local_heuristic",
       "expected": {
         "verified": false
-      }
+      },
+      "implementation_scope": "Рекомендательная проверка известных буквальных шаблонов; finding и исход needs_review не являются установленным нормативным нарушением."
+    },
+    {
+      "id": "CONTENT_ATTACHMENT_DELIVERY_WORDING",
+      "level": "advisory",
+      "requirement": "Проверять смысл формулировки о форме передачи приложения.",
+      "applies_when": "Полная распознанная отметка описывает форму передачи словами «в электрическом виде» или содержит близкую опечатку этой фразы.",
+      "evidence": "Буквальная фраза в отметке о приложении.",
+      "exceptions": "Допустимая электронная формулировка, название в кавычках и описания электрического оборудования вне этого шаблона. Реальный канал передачи подтверждает автор.",
+      "sources": [
+        "III.3.text",
+        "III.3.attachments"
+      ],
+      "method": "bounded_local_heuristic",
+      "expected": {
+        "outcome": "needs_review",
+        "verified": false
+      },
+      "implementation_scope": "Узкая рекомендательная проверка смысла по требованию официально-делового изложения. Электронная форма предлагается условно. Инструкция не задаёт единственную фразу для электронного приложения."
     },
     {
       "id": "REVIEW_EXCEL_PHRASE",
@@ -1088,6 +1128,71 @@
       ],
       "method": "human_review",
       "expected": {}
+    },
+    {
+      "id": "ORG_BODY_INITIALS_ORDER",
+      "level": "conditional",
+      "requirement": "В основном тексте при упоминании лиц инициалы указываются после фамилии.",
+      "applies_when": "Распознано упоминание лица в основном тексте вне прямой цитаты; реквизит подписи выделен отдельно.",
+      "evidence": "Порядок инициалов и фамилии в точной цитате.",
+      "exceptions": "Реквизит подписи имеет иной порядок; цитаты не переписываются.",
+      "sources": [
+        "III.3.text"
+      ],
+      "method": "role_aware_docx",
+      "expected": {}
+    },
+    {
+      "id": "ORG_LEGAL_REFERENCE_DETAILS",
+      "level": "conditional",
+      "requirement": "Ссылка на правовой акт содержит вид, орган-автор, дату, номер и заголовок в кавычках.",
+      "applies_when": "Текст явно ссылается на основание: приказ, постановление, распоряжение или закон.",
+      "evidence": "Буквальная ссылка и её состав; правильность реквизитов сверяется по исходному акту.",
+      "exceptions": "Без исходного акта не подтверждаются название органа, точность заголовка и применимость.",
+      "sources": [
+        "III.3.text"
+      ],
+      "method": "role_aware_docx",
+      "expected": {}
+    },
+    {
+      "id": "ORG_LETTER_VOICE",
+      "level": "conditional",
+      "requirement": "Изложение письма допускается от первого лица единственного/множественного числа или третьего лица единственного числа.",
+      "applies_when": "Известны автор и коммуникативная роль фрагмента; прямые цитаты выделены.",
+      "evidence": "Связный текст и согласованная форма изложения; не простое число местоимений.",
+      "exceptions": "Цитаты, совместное авторство и пересказ чужих действий не приравниваются к голосу автора.",
+      "sources": [
+        "III.7.5"
+      ],
+      "method": "workflow_context",
+      "expected": {}
+    },
+    {
+      "id": "ORG_RESPONSE_TIMELINESS",
+      "level": "conditional",
+      "requirement": "Срок ответа задаётся резолюцией; если не установлен — не более 30 дней со дня поступления запроса.",
+      "applies_when": "Известны дата поступления, резолюция, вид ответа и фактическая стадия обработки из СЭД.",
+      "evidence": "Карточка входящего документа и установленный срок, не дата цитируемого акта.",
+      "exceptions": "По одному DOCX и текущей дате нельзя доказать просрочку; инициативное письмо имеет иной порядок.",
+      "sources": [
+        "III.7.7"
+      ],
+      "method": "workflow_context",
+      "expected": {}
+    },
+    {
+      "id": "ORG_PROJECT_COPIES",
+      "level": "conditional",
+      "requirement": "Бумажный проект готовится в двух экземплярах; для электронной почты допускается один, электронный проект согласуется задачами СЭД.",
+      "applies_when": "Известны канал, носитель, вид экземпляра и этап согласования.",
+      "evidence": "Карточка и данные процесса/экземпляров; количество файлов DOCX не равно числу экземпляров.",
+      "exceptions": "Не требовать второго бумажного экземпляра от электронного проекта.",
+      "sources": [
+        "III.7.8"
+      ],
+      "method": "workflow_context",
+      "expected": {}
     }
   ],
   "implemented_checks": [
@@ -1106,6 +1211,25 @@
     "ORG_DATE_FORMAT",
     "ORG_EXECUTOR_CONTACT",
     "ORG_SIGNATURE_FORBIDDEN_PREFIX",
-    "ORG_RECIPIENT_COPY_LABEL"
+    "ORG_RECIPIENT_COPY_LABEL",
+    "ORG_SIGNATURE_GAP",
+    "ORG_SIGNATURE_INITIALS",
+    "ORG_SIGNATURE_POSITION",
+    "ORG_SUBJECT_TEXT_GAP",
+    "ORG_PAGE_NUMBERS",
+    "ORG_MULTIPLE_SIGNATURES",
+    "ORG_ATTACHMENT_POSITION",
+    "ORG_ATTACHMENT_DETAILS",
+    "ORG_GREETING_CLOSING",
+    "ORG_NO_DOCUMENT_KIND_LABEL",
+    "ORG_RECIPIENT_COUNT",
+    "ORG_LETTER_LANGUAGE",
+    "ORG_BODY_INITIALS_ORDER",
+    "ORG_LEGAL_REFERENCE_DETAILS",
+    "ORG_RESPONSE_REFERENCE",
+    "CONTENT_ATTACHMENT_DELIVERY_WORDING",
+    "LANG_DUPLICATES",
+    "LANG_BALANCED_MARKS",
+    "LANG_BUSINESS_CLARITY"
   ]
 }

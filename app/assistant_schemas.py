@@ -14,7 +14,7 @@ class AssistantRequest(BaseModel):
     finding_index: int = Field(ge=0, le=5000, description='Индекс замечания в массиве findings сохранённого отчёта, с нуля. Порядок берётся из API, не из отфильтрованного списка интерфейса.')
     action: AssistantAction = Field(default='explain', description='explain — объяснить; fix — порядок исправления; rephrase — предложить формулировку selected_text; question — ответить на question в контексте этого замечания.')
     use_llm: bool = Field(default=False, strict=True, description='false — локальный ответ explain/fix по сохранённой версии правила. true — модель через OpenClaw. Для question/rephrase требуется true. JSON boolean, не строка.')
-    allow_external_transfer: bool = Field(default=False, strict=True, description='Явное согласие только этого запроса на передачу вопроса, выбранного замечания, формализованного основания и selected_text через OpenClaw. Нужен также глобальный флаг. Проверяется и при идемпотентном повторе.')
+    allow_external_transfer: bool = Field(default=False, strict=True, description='Устаревшее поле совместимости. Внешние модели не поддерживаются; значение не разрешает внешнюю передачу.')
     question: str | None = Field(default=None, min_length=3, max_length=1000, description='Самостоятельный вопрос для action=question, 3–1000 символов после обрезки крайних пробелов. История диалога не передаётся; сведения о других замечаниях/полном письме недоступны.')
     selected_text: str | None = Field(default=None, min_length=3, max_length=2000, description='Выбранный пользователем текст для переформулировки (обязателен для rephrase), либо дополнительный контекст question. Полный DOCX не восстанавливается из отчёта. До 2000 символов; поле не сохраняется отдельно.')
 

@@ -2,10 +2,9 @@
 
 import json
 
-from test_api import document_file
-
 from app.config import get_settings
 from app.schemas import AnalysisResponse
+from tests.test_api import document_file
 
 
 def analyze_body(schema):
@@ -46,7 +45,7 @@ def test_response_fields_and_nested_metrics_have_help(client):
     metrics = report["metrics"]["properties"]
     assert set(metrics) == {"total_findings", "by_category", "by_severity",
                             "paragraph_count", "quality_score", "applied_rules", "document_profile",
-                            "structure", "language_check", "llm_validation", "timings_ms", "policy_checks"}
+                            "structure", "language_check", "layout_check", "llm_validation", "timings_ms", "policy_checks"}
     assert all(field.get("description") for field in metrics.values())
     assert schema["Finding"]["properties"]["verified"]["description"]
 

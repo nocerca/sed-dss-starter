@@ -2,11 +2,11 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
-from test_api import document_file
 
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import IdempotencyRecord
+from tests.test_api import document_file
 
 
 def test_metadata_trace_and_replay(client, headers):
@@ -19,7 +19,7 @@ def test_metadata_trace_and_replay(client, headers):
     report = first.json()
     assert report["request_id"] == first.headers["X-Request-ID"]
     assert report["external_document_id"] == form["external_document_id"]
-    assert report["ruleset_version"] == "letters-0.5.0"
+    assert report["ruleset_version"] == "letters-0.7.4"
     assert report["metrics"]["applied_rules"]["CONTENT_VAGUE_DEADLINE"] == "1.0.1"
     second = client.post("/api/v1/analyze", headers=auth, files={"file": file}, data=form)
     assert second.status_code == 200 and second.json()["id"] == report["id"]
@@ -38,7 +38,7 @@ def test_metadata_trace_and_replay(client, headers):
 def test_llm_is_called_once_and_identifiers_stay_local(client, headers, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "llm_provider", "openclaw")
-    monkeypatch.setattr(settings, "allow_external_llm", True)
+    monkeypatch.setattr(settings, "allow_local_llm", True)
     calls = []
     async def model(settings, text, contexts, *, allow_external_transfer, document):
         calls.append(text)

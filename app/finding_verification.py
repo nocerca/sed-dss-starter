@@ -16,6 +16,26 @@ class FindingsResult(list[Finding]):
         self.rejected = rejected
 
 
+def reconcile_contextual_advice(findings: list[Finding]) -> int:
+    """Keep spelling evidence but defer isolated substitutions to contextual review.
+
+    This never removes a formal finding or declares the model recommendation
+    correct. Both original evidence and the separate unverified review remain.
+    """
+    contextual = [f for f in findings if (f.method == 'llm' or f.code == 'CONTENT_ATTACHMENT_DELIVERY_WORDING') and f.category == 'content'
+                  and f.fragment_id and f.recommendation]
+    changed = 0
+    for finding in findings:
+        if finding.method != 'language_tool' or not finding.fragment_id or 'движок предлагает:' not in finding.recommendation.casefold():
+            continue
+        if any(f.fragment_id == finding.fragment_id and finding.evidence in f.evidence
+               and len(f.evidence) <= len(finding.evidence) + 40 for f in contextual):
+            finding.recommendation = ('Проверьте написание и смысл в контексте. По этому же фрагменту '
+                'есть отдельное содержательное замечание. Сверьте смысл и фактические обстоятельства перед правкой.')
+            changed += 1
+    return changed
+
+
 ABSENCE = re.compile(
     r"отсутств\w*|\bнет\s+(?:описан\w*|код\w*|скриншот\w*|подпис\w*|реквизит\w*)|"
     r"не\s+(?:указан\w*|привед\w*|представлен\w*|описан\w*|раскрыт\w*|содержит)|"

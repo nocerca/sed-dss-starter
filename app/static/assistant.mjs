@@ -10,7 +10,7 @@ export function createFindingAssistant({ api, node, icon, detailBlock, getReport
   function error(message = '') { $('#assistant-error').textContent = message; $('#assistant-error').hidden = !message; }
   function modelAvailable() {
     const caps = getCapabilities();
-    return Boolean(caps?.external_llm_enabled && caps?.current_provider === 'openclaw');
+    return Boolean(caps?.local_llm_enabled && caps?.current_provider === 'openclaw');
   }
   function clearAnswer() { $('#assistant-answer').replaceChildren(); $('#assistant-answer').hidden = true; }
   function setBusy(value, model = false) {
@@ -36,19 +36,17 @@ export function createFindingAssistant({ api, node, icon, detailBlock, getReport
     $('#assistant-text').required = action === 'rephrase';
     $('#assistant-text-optional').hidden = action === 'rephrase';
     const useModel = $('#assistant-use-model').checked;
-    $('#assistant-consent-box').hidden = !useModel;
-    $('#assistant-consent').required = useModel;
-    $('#assistant-mode-help').textContent = !available
+      $('#assistant-mode-help').textContent = !available
       ? requiresModel ? 'Для этого действия включите модель на сервере. Объяснение и шаги исправления доступны локально.' : 'Модель выключена на сервере. Доступен локальный ответ.'
-      : requiresModel ? 'Этот запрос требует модели и отдельного согласия на передачу.' : 'Без переключателя ответ формируется локально по сохранённым фактам и версии правила.';
+      : requiresModel ? 'Ответ готовит локальная Qwen.'
+        : 'Без переключателя ответ формируется локально по сохранённым фактам и версии правила.';
     $('#assistant-submit').textContent = useModel ? 'Отправить модели' : 'Получить ответ';
     $('#assistant-submit').disabled = requiresModel && !available;
-    $('#assistant-consent').checked = false;
   }
   function fields() {
     return assistantFields({ finding_index: target.index, action: $('#assistant-action').value,
-      use_llm: $('#assistant-use-model').checked, allow_external_transfer: $('#assistant-consent').checked,
-      question: $('#assistant-question').value, selected_text: $('#assistant-text').value });
+      use_llm: $('#assistant-use-model').checked,
+      question: $('#assistant-question').value, selected_text: $('#assistant-text').value }, getCapabilities());
   }
   function renderAnswer(response) {
     const box = $('#assistant-answer');
@@ -86,7 +84,6 @@ export function createFindingAssistant({ api, node, icon, detailBlock, getReport
     if (!pending || pending.signature !== signature) pending = { signature, key: crypto.randomUUID() };
     const operation = pending;
     const current = ++generation;
-    $('#assistant-consent').checked = false;
     error();
     clearAnswer();
     $('#assistant-new-attempt').hidden = true;
@@ -103,7 +100,7 @@ export function createFindingAssistant({ api, node, icon, detailBlock, getReport
       if (current !== generation) return;
       if (failure.status === 401) { clear(); unauthorized(failure); return; }
       if (failure.status === 502) {
-        error('Модельный ответ не получен или отклонён проверкой. Исходный отчёт сохранён. Для отдельного нового вызова нажмите «Новая попытка» и подтвердите согласие снова.');
+        error('Модельный ответ не получен или отклонён проверкой. Исходный отчёт сохранён. Для отдельного нового вызова нажмите «Новая попытка».');
         $('#assistant-new-attempt').hidden = false;
       } else if (failure.status === 410 || failure.status === 404) {
         error('Исходный отчёт или замечание недоступны. Закройте помощника и обновите список отчётов.');
@@ -139,18 +136,14 @@ export function createFindingAssistant({ api, node, icon, detailBlock, getReport
     }
     if (!dialog.open) dialog.showModal();
     if (!same) submit(); // Initial explanation is always local; no model consent inferred.
-    else $('#assistant-consent').checked = false;
   }
   $('#assistant-form').addEventListener('submit', submit);
   $('#close-assistant').addEventListener('click', () => { if (!busy) dialog.close(); });
   dialog.addEventListener('cancel', (event) => { if (busy) event.preventDefault(); });
-  dialog.addEventListener('close', () => { $('#assistant-consent').checked = false; });
   $('#assistant-action').addEventListener('change', () => { error(); clearAnswer(); updateMode(); });
   $('#assistant-use-model').addEventListener('change', updateMode);
-  for (const id of ['#assistant-question', '#assistant-text']) $(id).addEventListener('input', () => { $('#assistant-consent').checked = false; });
   $('#assistant-new-attempt').addEventListener('click', () => {
     pending = null;
-    $('#assistant-consent').checked = false;
     $('#assistant-new-attempt').hidden = true;
     error();
     toast('Подготовлена новая попытка. Перед отправкой модели нужно новое согласие.');

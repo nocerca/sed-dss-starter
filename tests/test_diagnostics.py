@@ -3,12 +3,12 @@ from dataclasses import replace
 import httpx
 import pytest
 from docx import Document
-from test_letter_checks import evaluate, parsed
 
 from app.diagnostics import local_warnings, policy_text
 from app.document_parser import ParagraphInfo, ParsedDocument
 from app.rules import inspect_document
-from scripts.create_letter_demos import demo_cases
+from tests.test_letter_checks import evaluate, parsed
+from tests.tools.create_letter_demos import demo_cases
 
 
 def test_each_demo_has_concrete_values_and_a_specific_action():

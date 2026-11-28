@@ -10,12 +10,11 @@ def test_model_credentials_are_scoped_to_gateway_or_bridge():
     services = config["services"]
     api = services["api"]["environment"]
     gateway = services["openclaw"]["environment"]
-    bridge = services["model-bridge"]["environment"]
+    assert "model-bridge" not in services
     for secret in ("ZAI_API_KEY", "YANDEX_API_KEY", "GIGACHAT_AUTH_KEY"):
         assert secret not in api
-    assert "ZAI_API_KEY" in gateway and "YANDEX_API_KEY" in gateway
-    assert "GIGACHAT_AUTH_KEY" in bridge and "GIGACHAT_AUTH_KEY" not in gateway
-    assert "ZAI_API_KEY" not in bridge
+    assert "ZAI_API_KEY" not in gateway and "YANDEX_API_KEY" not in gateway
+    assert "GIGACHAT_AUTH_KEY" not in gateway
     assert not services["openclaw"].get("ports")
     assert services["openclaw"]["read_only"] is True
     assert any("/home/node/.cache" in entry for entry in services["openclaw"]["tmpfs"])
@@ -28,6 +27,6 @@ def test_local_language_service_has_no_egress_port_or_model_keys():
     assert language["networks"] == ["language"]
     assert config["networks"]["language"]["internal"] is True
     assert not language.get("ports") and not language.get("environment")
-    assert language["read_only"] is True and language["profiles"] == ["language"]
+    assert language["read_only"] is True and "profiles" not in language
     ignored = (Path(__file__).resolve().parent.parent / ".dockerignore").read_text().splitlines()
-    assert "examples" in ignored
+    assert "tests" in ignored

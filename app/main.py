@@ -39,6 +39,8 @@ from app.frontend import FRONTEND_CSP, STATIC_DIRECTORY, FrontendFiles
 from app.frontend import router as frontend_router
 from app.idempotency import fingerprints, persist_run, replay
 from app.language import LanguageCheckError, check_language
+from app.layout import LayoutError, inspect_layout
+from app.finding_verification import reconcile_contextual_advice
 from app.letter_checks import IMPLEMENTED, PROFILE_ID, evaluate_policy
 from app.migrations import upgrade_database
 from app.models import (
@@ -49,7 +51,7 @@ from app.models import (
     RuleDefinition,
     RuleVersion,
 )
-from app.providers import ProviderError, analyze_with_llm
+from app.providers import ProviderError, analyze_with_llm, model_enabled, model_request_allowed
 from app.retrieval import retrieve
 from app.rule_registry import RuleSet, load_registry, register_rules
 from app.rules import applicable_rules, inspect_document
@@ -70,7 +72,7 @@ async def lifespan(app: FastAPI):
         app.state.analysis_cache.clear()
 
 
-app = FastAPI(title="SED DSS — анализ исходящих писем", version="0.8.0", lifespan=lifespan,
+app = FastAPI(title="SED DSS — анализ исходящих писем", version="0.8.1", lifespan=lifespan,
               description=api_docs.API_DESCRIPTION,
               openapi_tags=[
                   {"name": "Анализ", "description": "Проверка DOCX и объяснение результата. Решение принимает человек."},
@@ -107,7 +109,7 @@ async def trace_request(request: Request, call_next):
 
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False,
-    description="Ключ нашего приложения: значение APP_API_KEY из локального .env. Вставьте без кавычек, имени переменной и префикса Bearer. ZAI_API_KEY, YANDEX_API_KEY и токен OpenClaw здесь не подходят.")
+    description="Ключ нашего приложения: значение APP_API_KEY из локального .env. Вставьте без кавычек, имени переменной и префикса Bearer. Токен OpenClaw здесь не подходит.")
 
 
 def require_api_key(x_api_key: str | None = Depends(api_key_header)):
@@ -140,10 +142,13 @@ def capabilities():
     s = get_settings()
     return {"accepted_analysis_formats": [".docx"],
             "accepted_knowledge_formats": [".docx", ".txt"],
-            "current_provider": s.llm_provider, "external_llm_enabled": s.allow_external_llm,
+            "current_provider": s.llm_provider, "external_llm_enabled": False,
+            "local_llm_enabled": s.model_backend == 'local' and s.allow_local_llm,
+            "model_backend": s.model_backend,
             "required_llm_gateway": "openclaw", "direct_model_calls": False,
             "max_document_bytes": s.max_document_bytes,
             "local_language_checks_available": s.language_tool_enabled,
+            "layout_checks_available": s.layout_enabled,
             "policy_profiles": [PROFILE_ID], "implemented_policy_checks": list(IMPLEMENTED),
             "analysis_cache": {"enabled": s.analysis_cache_enabled, "scope": "process",
                                "ttl_seconds": s.analysis_cache_ttl_seconds,
@@ -188,22 +193,24 @@ def count_metrics(findings: list[Finding], paragraph_count: int) -> dict:
           description=api_docs.ANALYZE_DESCRIPTION, responses=api_docs.ANALYZE_RESPONSES)
 async def analyze(request: Request, response: Response, file: UploadFile = File(...,
                   description="Исходящее деловое письмо DOCX. По умолчанию до 5 МиБ; фактический лимит показывает /capabilities. Передаётся файл, не строка пути. Извлекаются текст и часть структуры; изображения не анализируются. Оригинал не изменяется."),
-                  use_llm: bool = Form(False, description="Нужна ли модельная часть. false — локальная обработка; true — дополнительно модель через OpenClaw. LanguageTool включается отдельным флагом use_language_checks. Для LLM нужны также allow_external_transfer=true и глобальное разрешение сервера. По умолчанию false."),
-                  use_language_checks: bool = Form(False, description="Добавить локальную проверку русского текста LanguageTool 6.6: орфография, часть грамматики и пунктуации. Нужны профиль Docker language и LANGUAGE_TOOL_ENABLED=true. Внешняя модель не используется. Начальная проверка ограничена 20 000 единицами UTF-16; усечение отражается в warnings. По умолчанию false."),
+                  use_llm: bool = Form(False, description="Нужна ли модельная часть через OpenClaw. Поддерживается только локальная Qwen, согласие на внешнюю передачу не используется. Модель должна быть включена на сервере. Быстрые проверки включены по умолчанию. По умолчанию false."),
+                  use_language_checks: bool = Form(True, description="Добавить локальную проверку русского текста LanguageTool 6.6: орфография, часть грамматики и пунктуации. Сервис LanguageTool запускается стандартным Compose. Внешняя модель не используется. Начальная проверка ограничена 20 000 единицами UTF-16; усечение отражается в warnings. По умолчанию true."),
                   use_cache: bool = Form(True, description="Для запросов с моделью или LanguageTool разрешить повторное использование успешного отчёта по тем же байтам файла, метаданным, параметрам и конфигурации. По умолчанию true; TTL и включение — /capabilities. Вернётся прежний id/created_at/тайминги отчёта, Analysis-Cache=hit. Для нового вычисления задайте false и новый Idempotency-Key; false обходит чтение и запись кэша. Идемпотентный повтор со старым ключом всё равно возвращает прежний отчёт. Только локальные правила без языка/модели не кэшируются."),
-                  allow_external_transfer: bool = Form(False, description="Явное согласие именно на этот запрос: передать извлечённый текст и найденные фрагменты базы знаний внешней модели через OpenClaw. Автоматического обезличивания нет. Без true модельный запрос отклоняется с 409. Само согласие при use_llm=false не вызывает модель."),
+                  allow_external_transfer: bool = Form(False, description="Устаревшее поле совместимости; внешние модели удалены. Значение не разрешает внешнюю передачу, но сохраняется в отпечатке операции."),
                   external_document_id: str | None = Form(None, min_length=1, max_length=128,
                   description="Необязательный идентификатор документа в вашей СЭД, 1–128 символов. Для ручного теста можно не заполнять. Сохраняется в отчёте локально, не включается в модельный запрос и не заменяет Idempotency-Key."),
                   document_type: DocumentType = Form(DocumentType.unspecified,
                   description="Тип письма для применимости правил: unspecified — не указан, request — запрос, response — ответ, notification — уведомление, cover_letter — сопроводительное. Это тип документа, не тип HTTP-запроса. Клиент указывает его самостоятельно; содержимое автоматически не классифицируется."),
                   template_id: str | None = Form(None, pattern=r"^[A-Za-z0-9_.-]{1,64}$",
                   description="Необязательный идентификатор корпоративного шаблона: 1–64 символа ASCII (буквы, цифры, _, ., -). Фильтрует правила по применимости; не загружает шаблон и не проверяет визуальное соответствие ему. Не заполняйте, если шаблон не определён."),
-                  policy_profile: Literal["office_instruction_letters"] | None = Form(None,
-                  description="Явно применить профиль предоставленной инструкции: office_instruction_letters. Без поля выполняются прежние эвристики. Профиль организации автоматически не угадывается. Включает реализованную часть требований; результаты и недостаточные данные — metrics.policy_checks. Не означает полного соответствия инструкции/ГОСТ."),
+                  policy_profile: Literal["office_instruction_letters", "none"] | None = Form(PROFILE_ID,
+                  description="Профиль предоставленной инструкции office_instruction_letters включён по умолчанию для этого развёртывания. Для прежнего прогона без инструкции передайте none. Включает реализованную часть требований; результаты и недостаточные данные — metrics.policy_checks. Не означает полного соответствия инструкции/ГОСТ."),
                   idempotency_key: str | None = Header(None, alias="Idempotency-Key", pattern=r"^[A-Za-z0-9_.:-]{8,128}$",
                   description="Необязательный идентификатор одной операции анализа; не API-ключ и не секрет модели. Например UUID. 8–128 символов ASCII: буквы, цифры, _, ., :, -. Для повтора тех же байтов файла, имени и параметров используйте тот же ключ: вернётся прежний отчёт. Изменённый запрос — 409, обработка ещё идёт — 409, отчёт удалён — 410. Для нового анализа нужен новый ключ. Если не нужен — уберите заголовок целиком; пустое значение даёт 422. {{llm_idempotency_key}} — переменная коллекции Postman, не буквальное значение для Swagger."),
                   db: Session = Depends(get_db)):
     s = get_settings()
+    if policy_profile == 'none':
+        policy_profile = None
     response.headers['Cache-Control'] = 'no-store'
     response.headers['Analysis-Cache'] = 'bypass'
     started = perf_counter()
@@ -212,10 +219,9 @@ async def analyze(request: Request, response: Response, file: UploadFile = File(
     filename = (file.filename or "unknown").replace("\\", "/").rsplit("/", 1)[-1][:255]
     if Path(filename).suffix.lower() != ".docx":
         raise HTTPException(415, "Проверка исходящей корреспонденции пока поддерживает только DOCX")
-    if use_llm and (s.llm_provider == "none" or not s.allow_external_llm or not allow_external_transfer):
+    if use_llm and (s.llm_provider == "none" or not model_request_allowed(s, allow_external_transfer)):
         raise HTTPException(status_code=409, detail=(
-            "Для внешней LLM нужны настроенный провайдер, ALLOW_EXTERNAL_LLM=true и "
-            "allow_external_transfer=true в каждом запросе"))
+            "Локальная модель должна быть включена на сервере через OpenClaw (ALLOW_LOCAL_LLM=true)"))
     data = await read_limited(file, s.max_document_bytes)
     key_hash = request_hash = None
     if idempotency_key:
@@ -256,11 +262,12 @@ async def analyze(request: Request, response: Response, file: UploadFile = File(
             'registry': registry.model_dump(mode='json'), 'enabled_codes': sorted(enabled_codes),
             'language': {'enabled': s.language_tool_enabled, 'endpoint': s.language_tool_base_url,
                          'timeout': s.language_tool_timeout_seconds, 'version': '6.6'},
-            'model': {'provider': s.llm_provider, 'enabled': s.allow_external_llm,
+            'layout': {'enabled': s.layout_enabled, 'endpoint': s.layout_base_url,
+                       'timeout': s.layout_timeout_seconds},
+            'model': {'provider': s.llm_provider, 'enabled': model_enabled(s),
                       'gateway': s.openclaw_base_url, 'agent': s.openclaw_model,
                       'gateway_credential': s.openclaw_api_key, 'backend': s.model_backend,
-                      'timeout': s.llm_timeout_seconds, 'retries': s.llm_max_retries,
-                      'yandex': s.yandex_model, 'gigachat': s.gigachat_model, 'zai': s.zai_model},
+                      'timeout': s.llm_timeout_seconds, 'retries': s.llm_max_retries},
             'knowledge': [{'id': item.id, 'kind': item.kind, 'source_ref': item.source_ref,
                            'content': item.content} for item in sorted(knowledge, key=lambda item: item.id)],
         }
@@ -330,16 +337,33 @@ async def perform_analysis(request: Request, response: Response, db: Session, da
     phase = perf_counter()
     findings = inspect_document(doc, document_type, template_id, registry=registry, enabled_codes=enabled_codes)
     selected_rules = applicable_rules(registry, document_type, template_id, enabled_codes, policy_profile)
+    layout = None
+    layout_error = None
+    layout_metrics = {'requested': bool(policy_profile), 'status': 'not_requested'}
+    if policy_profile:
+        layout_started = perf_counter()
+        try:
+            layout = await inspect_layout(s, data)
+            layout_metrics = {'requested': True, 'status': 'completed',
+                              'engine': layout.engine, 'pages': len(layout.pages),
+                              'original_word_layout_verified': False,
+                              'single_line_reference_available': bool(layout.single_line_heights)}
+        except LayoutError as exc:
+            layout_error = str(exc)
+            layout_metrics = {'requested': True, 'status': 'partial'}
+        timings['layout_ms'] = round((perf_counter() - layout_started) * 1000, 3)
     policy_metrics = {"profile": None, "status": "not_requested"}
     if policy_profile:
-        policy_findings, policy_metrics = evaluate_policy(doc, selected_rules)
+        policy_findings, policy_metrics = evaluate_policy(doc, selected_rules, layout)
         policy_metrics["status"] = "completed"
         findings.extend(policy_findings)
     timings["rules_ms"] = round((perf_counter() - phase) * 1000 + (timings['rules_ms'] or 0), 3)
     warnings = local_warnings(doc, policy_metrics)
     if profile["classification"] == "likely_non_letter":
         warnings.append("В начале документа найден заголовок учебной работы и минимум два характерных раздела (цель, ход работы, задание или вывод). Возможно, это учебная работа. Для проверки служебной переписки выберите исходящее письмо; текущий анализ не заблокирован.")
-    mode, provider, status = "rules_only", "none", "partial" if policy_metrics.get("truncated") else "completed"
+    mode, provider, status = "rules_only", "none", "partial" if policy_metrics.get("truncated") or layout_error else "completed"
+    if layout_error:
+        warnings.append(layout_error)
     if policy_metrics.get("truncated"):
         warnings.append("Достигнут лимит 2000 результатов или 200 замечаний профиля; проверка неполная.")
     metrics = count_metrics(findings, doc.paragraph_count)
@@ -348,6 +372,7 @@ async def perform_analysis(request: Request, response: Response, db: Session, da
     )}
     metrics["document_profile"] = profile
     metrics["policy_checks"] = policy_metrics
+    metrics['layout_check'] = layout_metrics
     metrics["structure"] = {"image_references": sum(p.image_count for p in doc.paragraphs),
                             "headings": sum(bool(p.heading_level) for p in doc.paragraphs),
                             "tables": len(doc.tables)}
@@ -384,6 +409,7 @@ async def perform_analysis(request: Request, response: Response, db: Session, da
             metrics["language_check"] = {"requested": True, "status": "partial"}
             warnings.append(str(exc))
         timings["language_ms"] = round((perf_counter() - phase) * 1000, 3)
+    contextualized = reconcile_contextual_advice(findings)
     if use_llm:
         phase = perf_counter()
         contexts = retrieve(doc.text, knowledge)
@@ -391,7 +417,7 @@ async def perform_analysis(request: Request, response: Response, db: Session, da
         phase = perf_counter()
         try:
             llm_findings = await analyze_with_llm(
-                s, doc.text, contexts, allow_external_transfer=allow_external_transfer, document=doc
+                s, doc.text, contexts, allow_external_transfer=allow_external_transfer, document=doc,
             )
             before_merge = len(findings)
             # Conservative deduplication by category and literal evidence.
@@ -408,6 +434,7 @@ async def perform_analysis(request: Request, response: Response, db: Session, da
                                          "rejected_by_reason": getattr(llm_findings, "rejected", {})}
             if getattr(llm_findings, "rejected", {}):
                 warnings.append("Часть замечаний модели отклонена консервативным фильтром; причины и счётчики приведены в metrics.llm_validation.")
+            metrics['llm_validation']['contextualized_spelling_advice'] = contextualized + reconcile_contextual_advice(findings)
             mode, provider = "hybrid", s.llm_provider
             warnings.append("Замечания модели требуют проверки человеком; применимость норм не подтверждена автоматически")
             if len(doc.text) > 12000:
@@ -470,11 +497,11 @@ def delete_report(request: Request, report_id: UUID = ApiPath(..., description="
           dependencies=[Depends(require_api_key)], tags=['Помощник'],
           summary='Объяснить замечание или задать вопрос по нему',
           description='Выберите finding_index из исходного массива findings. Explain/fix доступны локально без модели. '
-          'Для уточнения моделью, question и rephrase нужны use_llm=true, согласие этого запроса и глобальное разрешение; '
+          'Для уточнения моделью, question и rephrase нужны use_llm=true и серверное разрешение локальной модели; '
           'обращение только через OpenClaw. Для rephrase вставьте selected_text: полного письма в отчёте нет. '
           'Основание берётся из сохранённой версии правила, не из последней конфигурации; это не цитата оригинала инструкции. '
           'Ссылки и схема ответа проверяются, для предложения контролируется сохранение чисел/контактов/ссылок, но смысл и имена проверяет человек. '
-          'Для модели обязателен Idempotency-Key. Повтор не вызывает модель, согласие нужно и для повтора. '
+          'Для модели обязателен Idempotency-Key. Повтор не вызывает модель, серверное разрешение проверяется заново. '
           'С ключом в БД сохраняются HMAC, статус и ограниченный ответ; исходный вопрос/selected_text отдельно не сохраняются, '
           'но ответ может содержать цитату или переформулированный текст. Без ключа локальный ответ не сохраняется. '
           'Удаление исходного отчёта/retention удаляет связанные ответы, сохраняя обезличенные маркеры. '
@@ -538,7 +565,7 @@ def rule_versions(code: str = ApiPath(..., description="Код правила и
 
 @app.post("/api/v1/knowledge/documents", response_model=KnowledgeItem,
           dependencies=[Depends(require_api_key)], tags=["База знаний"], summary="Добавить разрешённый материал",
-          description="Сохраняет извлечённый текст DOCX/TXT в PostgreSQL до явного удаления. Сам этот запрос не вызывает модель. Материал может попасть в найденный контекст будущего модельного анализа при двойном согласии. Ответ содержит только метаданные. Присвоение normative не подтверждает нормативный статус или применимость.",
+          description="Сохраняет извлечённый текст DOCX/TXT в PostgreSQL до явного удаления. Сам этот запрос не вызывает модель. Материал может попасть в контекст будущего локального модельного анализа, если он явно включён. Ответ содержит только метаданные. Присвоение normative не подтверждает нормативный статус или применимость.",
           responses={**api_docs.AUTH_RESPONSE, 413: {"description": "Файл превышает лимит или извлечённый текст длиннее 150 000 символов."},
                      422: {"description": "Неверный kind, неподдерживаемый/повреждённый файл или нет распознанного текста."}})
 async def add_knowledge(file: UploadFile = File(..., description="Разрешённый DOCX или UTF-8 TXT. По умолчанию до 5 МиБ; текст до 150 000 символов. Хранение загруженного материала должно быть разрешено владельцем."),

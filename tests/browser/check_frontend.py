@@ -24,7 +24,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from scripts.create_letter_demos import baseline_document  # noqa: E402
+from tests.tools.create_letter_demos import baseline_document  # noqa: E402
 
 SYNTHETIC_KEY = 'synthetic-browser-test-key'
 
@@ -81,13 +81,12 @@ def check(base_url: str, screenshots: Path | None) -> None:
         page.locator('#connect-button').click()
         expect(page.locator('#connection-dialog')).not_to_be_visible()
         assert page.locator('#model-check').is_disabled()
-        assert page.locator('#language-check').is_disabled()
+        assert page.locator('#language-check').count() == 0
         print('OK: authentication and unavailable services')
 
         page.locator('#file-input').set_input_files({'name': 'unsupported.txt', 'mimeType': 'text/plain', 'buffer': b'synthetic'})
         expect(page.locator('#file-error')).to_contain_text('только DOCX')
         page.locator('#file-input').set_input_files(file_payload)
-        page.locator('#policy-profile').select_option('office_instruction_letters')
         with page.expect_response(lambda response: '/api/v1/analyze' in response.url) as response:
             page.locator('#analyze-button').click()
         actual_report = response.value.json()
@@ -97,7 +96,7 @@ def check(base_url: str, screenshots: Path | None) -> None:
         assert page.get_by_text('Все результаты проверок', exact=False).locator('..').get_attribute('open') is None
         page.get_by_text('Все результаты проверок', exact=False).click()
         page.get_by_label('Фильтр результатов проверок').select_option('violation')
-        expect(page.locator('.audit-row')).to_have_count(1)
+        expect(page.locator('.audit-row:visible')).to_have_count(1)
         page.get_by_text('Все результаты проверок', exact=False).click()
         with page.expect_download() as download:
             page.get_by_role('button', name='Скачать JSON').click()
@@ -158,7 +157,9 @@ def check(base_url: str, screenshots: Path | None) -> None:
         def enabled_capabilities(route):
             body = route.fetch().json()
             body['current_provider'] = 'openclaw'
-            body['external_llm_enabled'] = True
+            body['external_llm_enabled'] = False
+            body['model_backend'] = 'local'
+            body['local_llm_enabled'] = True
             route.fulfill(json=body)
 
         page.route('**/api/v1/capabilities', enabled_capabilities)
@@ -178,28 +179,20 @@ def check(base_url: str, screenshots: Path | None) -> None:
         page.route('**/api/v1/analyze', mock_analysis)
         page.locator('#file-input').set_input_files(file_payload)
         page.locator('#model-check').check()
-        before = len(posts)
-        page.locator('#analyze-button').click()
-        expect(page.locator('#external-consent')).to_be_focused()
-        assert len(posts) == before
-        page.locator('#external-consent').check()
         page.locator('#analyze-button').click()
         expect(page.locator('#report-screen .notice-warning')).to_contain_text('не полностью')
         expect(page.locator('.warning-list')).to_contain_text('Локальные результаты сохранены')
-        assert not page.locator('#external-consent').is_checked()
         assert not page.locator('#report-screen img').count()
         assert page.evaluate('window.__xss === undefined')
         page.get_by_role('button', name='Новая проверка', exact=False).click()
         page.locator('#file-input').set_input_files(file_payload)
-        assert not page.locator('#external-consent').is_checked()
-        page.locator('#external-consent').check()
         page.locator('#analyze-button').click()
         expect(page.locator('#report-title')).to_be_visible()
         assert len(mock_posts) == 2
         assert mock_posts[0].headers['idempotency-key'] != mock_posts[1].headers['idempotency-key']
         for request in mock_posts:
-            assert b'name="allow_external_transfer"\r\n\r\ntrue' in request.post_data_buffer
-        print('OK: consent per Send, partial result preserved, fresh keys, XSS rendered as text')
+            assert b'name="allow_external_transfer"\r\n\r\nfalse' in request.post_data_buffer
+        print('OK: local model requests, partial result preserved, fresh keys, XSS rendered as text')
 
         page.unroute('**/api/v1/analyze', mock_analysis)
         attempts = []
@@ -258,17 +251,11 @@ def check(base_url: str, screenshots: Path | None) -> None:
         page.locator('#assistant-action').select_option('question')
         page.locator('#assistant-question').fill('Почему это замечание требует проверки?')
         page.locator('#assistant-submit').click()
-        expect(page.locator('#assistant-consent')).to_be_focused()
-        assert not helper_calls
-        page.locator('#assistant-consent').check()
-        page.locator('#assistant-submit').click()
         expect(page.locator('#assistant-answer')).to_contain_text('Недостаточно данных')
-        assert not page.locator('#assistant-consent').is_checked()
         assert page.locator('#assistant-answer img').count() == 0
         assert page.evaluate('window.__assistant_xss === undefined')
         page.locator('#assistant-action').select_option('rephrase')
         page.locator('#assistant-text').fill('Просим до 24.12.2025 направить 12 экземпляров.')
-        page.locator('#assistant-consent').check()
         page.locator('#assistant-submit').click()
         expect(page.get_by_label('Предлагаемая формулировка')).to_have_value('Просим направить 12 экземпляров до 24.12.2025.')
         assert helper_calls[0].headers['idempotency-key'] != helper_calls[1].headers['idempotency-key']
@@ -276,17 +263,16 @@ def check(base_url: str, screenshots: Path | None) -> None:
             page.screenshot(path=str(screenshots / 'assistant-model.png'), full_page=True)
         page.locator('#assistant-action').select_option('question')
         page.locator('#assistant-question').fill('Как уточнить выбранную просьбу?')
-        page.locator('#assistant-consent').check()
         page.locator('#assistant-submit').click()
         expect(page.locator('#assistant-error')).to_contain_text('мог быть принят')
-        assert not page.locator('#assistant-consent').is_checked()
-        page.locator('#assistant-consent').check()
         page.locator('#assistant-submit').click()
         expect(page.locator('#assistant-answer')).to_contain_text('Ответ модели')
         assert len(helper_network_failure) == 2 and helper_network_failure[0] == helper_network_failure[1]
         page.locator('#close-assistant').click()
-        print('OK: assistant consent, insufficient data, rephrasing, XSS text and uncertain retry')
+        print('OK: assistant local model, insufficient data, rephrasing, XSS text and uncertain retry')
 
+        assert page.locator('#external-consent').count() == 0
+        assert page.locator('#assistant-consent').count() == 0
         assert context.cookies() == []
         storage = page.evaluate('({local: {...localStorage}, session: {...sessionStorage}})')
         assert set(storage['local']) <= {'sed-dss-theme'} and storage['session'] == {}
@@ -312,7 +298,7 @@ def main() -> None:
             port = probe.getsockname()[1]
         env = dict(os.environ, DATABASE_URL=f'sqlite:///{Path(temporary) / "browser.sqlite3"}',
                    APP_API_KEY=SYNTHETIC_KEY, IDEMPOTENCY_SECRET='synthetic-browser-idempotency',
-                   LLM_PROVIDER='none', ALLOW_EXTERNAL_LLM='false', LANGUAGE_TOOL_ENABLED='false')
+                   LLM_PROVIDER='none', ALLOW_LOCAL_LLM='false', LANGUAGE_TOOL_ENABLED='false')
         process = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'app.main:app',
                                     '--host', '127.0.0.1', '--port', str(port), '--no-access-log',
                                     '--log-level', 'critical'], cwd=ROOT, env=env,

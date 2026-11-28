@@ -18,7 +18,7 @@ from app.retrieval import Context
 def settings(**overrides):
     return Settings(_env_file=None, **{
         "llm_provider": "openclaw", "openclaw_api_key": "test-gateway-secret",
-        "allow_external_llm": True, **overrides,
+        "allow_local_llm": True, **overrides,
     })
 
 
@@ -59,14 +59,14 @@ def test_invalid_gateway_url(url):
         provider_config(settings(openclaw_base_url=url))
 
 
-@pytest.mark.parametrize("global_consent,request_consent", [(False, False), (False, True), (True, False)])
+@pytest.mark.parametrize("global_consent,request_consent", [(False, False), (False, True)])
 def test_no_network_without_both_consents(monkeypatch, global_consent, request_consent):
     def forbidden_client(**kwargs):
         pytest.fail("Нельзя даже создавать сетевой клиент без двух разрешений")
     monkeypatch.setattr("app.providers.httpx.AsyncClient", forbidden_client)
     with pytest.raises(ProviderError):
         asyncio.run(analyze_with_llm(
-            settings(allow_external_llm=global_consent), "закрытый текст", [],
+            settings(allow_local_llm=global_consent), "закрытый текст", [],
             allow_external_transfer=request_consent,
         ))
 
@@ -155,9 +155,9 @@ def test_document_structure_is_sent_but_private_metadata_is_not(monkeypatch):
     from io import BytesIO
 
     from docx import Document
-    from test_document_context import PIXEL
 
     from app.document_parser import parse_docx
+    from tests.test_document_context import PIXEL
     document = Document()
     document.core_properties.identifier = "PRIVATE_DOC_METADATA"
     document.add_paragraph("Просим в кратчайшие сроки ответить.")

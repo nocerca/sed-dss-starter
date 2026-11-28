@@ -9,7 +9,7 @@ from app.letter_checks import IMPLEMENTED, PROFILE_ID, evaluate_policy
 from app.rule_registry import load_registry
 from app.rules import applicable_rules
 from app.schemas import DocumentType
-from scripts.create_letter_demos import baseline_document, demo_cases
+from tests.tools.create_letter_demos import baseline_document, demo_cases
 
 
 def parsed(document):
@@ -51,9 +51,9 @@ def test_api_profile_is_explicit_and_idempotency_respects_it(client, headers, mo
     from uuid import uuid4
     auth = {**headers, 'Idempotency-Key': uuid4().hex}
     default = client.post('/api/v1/analyze', headers=auth, files={'file': file}).json()
-    assert not any(f['code'].startswith('ORG_') for f in default['findings'])
-    assert default['metrics']['policy_checks']['status'] == 'not_requested'
-    assert client.post('/api/v1/analyze', headers=auth, files={'file': file}, data={'policy_profile': PROFILE_ID}).status_code == 409
+    assert any(f['code'] == 'ORG_MARGINS' for f in default['findings'])
+    assert default['metrics']['policy_checks']['status'] == 'completed'
+    assert client.post('/api/v1/analyze', headers=auth, files={'file': file}, data={'use_language_checks': False}).status_code == 409
     response = client.post('/api/v1/analyze', headers=headers, files={'file': file}, data={'policy_profile': PROFILE_ID})
     assert response.status_code == 200
     report = response.json()
@@ -130,3 +130,37 @@ def test_invalid_document_dates(text):
     document.paragraphs[4].runs[0].text = text + ' № УЧ-001'
     findings, _ = evaluate(parsed(document))
     assert any(f.code == 'ORG_DATE_FORMAT' for f in findings)
+
+
+def test_block_controls_preserve_signature_body_and_executor_contacts():
+    from docx.oxml import OxmlElement
+    document = baseline_document()
+    document.paragraphs[7].runs[0].text = 'В саатветствии с учебным запросом направляем материалы.'
+    document.paragraphs[7].paragraph_format.first_line_indent = Mm(30)
+    # Real Word controls wrap entire paragraphs, including signature cells.
+    for paragraph in [document.paragraphs[7], document.paragraphs[11],
+                      *document.sections[0].footer.paragraphs[1:]]:
+        element = paragraph._p
+        wrapper, content = OxmlElement('w:sdt'), OxmlElement('w:sdtContent')
+        element.addprevious(wrapper)
+        wrapper.append(content)
+        content.append(element)
+    doc = parsed(document)
+    findings, metrics = evaluate(doc)
+    assert metrics['roles']['signature']['total_fragments'] == 1
+    assert any(f.code == 'ORG_BODY_FIRST_LINE' for f in findings)
+    assert not any(f.code == 'ORG_EXECUTOR_CONTACT' for f in findings)
+    assert len({p.fragment_id for p in doc.paragraphs}) == len(doc.paragraphs)
+    gap = next(r for r in metrics['results'] if r['code'] == 'ORG_SIGNATURE_GAP')
+    assert gap['outcome'] == 'insufficient_data' and gap['observed']['rendered'] is False
+
+
+def test_double_spacing_is_not_declared_a_violation_and_unknown_signature_is_not_fabricated():
+    document = baseline_document()
+    document.paragraphs[7].paragraph_format.line_spacing = 2.0
+    findings, metrics = evaluate(parsed(document))
+    assert not any(f.code == 'ORG_BODY_LINE_SPACING' for f in findings)
+    document.paragraphs[11].text = 'Нераспознанный блок'
+    _, metrics = evaluate(parsed(document))
+    gap = next(r for r in metrics['results'] if r['code'] == 'ORG_SIGNATURE_GAP')
+    assert gap['outcome'] == 'insufficient_data' and not gap['observed']

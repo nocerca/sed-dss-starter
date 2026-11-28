@@ -35,8 +35,6 @@ services:
       OPENCLAW_CONFIG_READONLY: "1"
       OPENCLAW_GATEWAY_TOKEN: test-gateway-token-not-a-real-secret-0000
       OPENCLAW_DISABLE_BONJOUR: "1"
-      MODEL_BACKEND: zai
-      ZAI_API_KEY: synthetic-zai-api-key
     volumes:
       - ../deploy/openclaw-entrypoint.mjs:/opt/sed-dss/openclaw-entrypoint.mjs:ro
       - ../deploy/openclaw-config.mjs:/opt/sed-dss/base-config.mjs:ro
@@ -59,7 +57,7 @@ services:
     command: ["python", "/fixtures/check_transport.py"]
     volumes:
       - ./gateway/check_transport.py:/fixtures/check_transport.py:ro
-      - ../scripts/smoke_test.py:/fixtures/smoke_test.py:ro
+      - ./tools/smoke_test.py:/fixtures/smoke_test.py:ro
     depends_on:
       openclaw:
         condition: service_healthy
@@ -73,7 +71,8 @@ services:
       DATABASE_URL: postgresql+psycopg://synthetic:synthetic-local-password@db:5432/gateway_test
       APP_API_KEY: synthetic-api-key
       LLM_PROVIDER: openclaw
-      ALLOW_EXTERNAL_LLM: "true"
+      ALLOW_LOCAL_LLM: "true"
+      LANGUAGE_TOOL_ENABLED: "false"
       OPENCLAW_BASE_URL: http://openclaw:18789/v1
       OPENCLAW_API_KEY: test-gateway-token-not-a-real-secret-0000
       OPENCLAW_MODEL: openclaw/sed-dss

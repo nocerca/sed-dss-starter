@@ -7,7 +7,6 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from test_api import document_file
 
 from app.assistant import validate_model_answer
 from app.assistant_schemas import AssistantRequest
@@ -15,6 +14,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.models import AnalysisRun, AssistantOperation, RuleVersion
 from app.retention import purge_reports
+from tests.test_api import document_file
 
 
 def report(client, headers):
@@ -34,7 +34,7 @@ def model_output(**overrides):
 
 def enable_model(monkeypatch, handler):
     settings = get_settings()
-    monkeypatch.setattr(settings, 'allow_external_llm', True)
+    monkeypatch.setattr(settings, 'allow_local_llm', True)
     monkeypatch.setattr(settings, 'llm_provider', 'openclaw')
     monkeypatch.setattr(settings, 'openclaw_api_key', 'synthetic-assistant-gateway')
     monkeypatch.setattr(settings, 'openclaw_model', 'openclaw/sed-dss')
@@ -133,7 +133,7 @@ def test_auth_indices_missing_and_processing_reports(client, headers):
     assert send(client, headers, original['id']).status_code == 409
 
 
-@pytest.mark.parametrize('global_consent,request_consent', [(False, False), (False, True), (True, False)])
+@pytest.mark.parametrize('global_consent,request_consent', [(False, False), (False, True)])
 def test_model_needs_both_consents_even_on_replay(client, headers, monkeypatch, global_consent, request_consent):
     original = report(client, headers)
     calls = []
@@ -141,7 +141,7 @@ def test_model_needs_both_consents_even_on_replay(client, headers, monkeypatch, 
     auth = {**headers, 'Idempotency-Key': uuid4().hex}
     data = {'action': 'question', 'question': 'Как уточнить срок?', 'use_llm': True, 'allow_external_transfer': True}
     assert send(client, auth, original['id'], **data).status_code == 200
-    monkeypatch.setattr(get_settings(), 'allow_external_llm', global_consent)
+    monkeypatch.setattr(get_settings(), 'allow_local_llm', global_consent)
     data['allow_external_transfer'] = request_consent
     assert send(client, auth, original['id'], **data).status_code == 409
     assert len(calls) == 1
@@ -152,6 +152,28 @@ def test_model_requires_operation_key_and_explicit_mode(client, headers, monkeyp
     enable_model(monkeypatch, lambda request: pytest.fail('Must fail before network'))
     assert send(client, headers, original['id'], action='question', question='Как уточнить срок?').status_code == 409
     assert send(client, headers, original['id'], use_llm=True, allow_external_transfer=True).status_code == 409
+
+
+def test_local_model_assistant_without_consent_keeps_replay_and_external_guards(client, headers, monkeypatch):
+    original = report(client, headers)
+    calls = []
+    enable_model(monkeypatch, lambda request: (calls.append(request), completion(model_output()))[1])
+    settings = get_settings()
+    monkeypatch.setattr(settings, 'model_backend', 'local')
+    monkeypatch.setattr(settings, 'allow_local_llm', True)
+    auth = {**headers, 'Idempotency-Key': uuid4().hex}
+    payload = {'action': 'question', 'question': 'Как уточнить срок?', 'use_llm': True}
+    assert send(client, headers, original['id'], **payload).status_code == 409
+    first = send(client, auth, original['id'], **payload)
+    assert first.status_code == 200 and first.json()['provider'] == 'openclaw'
+    replayed = send(client, auth, original['id'], **payload)
+    assert replayed.json() == first.json() and len(calls) == 1
+    monkeypatch.setattr(settings, 'allow_local_llm', False)
+    assert send(client, auth, original['id'], **payload).status_code == 409
+    monkeypatch.setattr(settings, 'model_backend', 'zai')
+    monkeypatch.setattr(settings, 'allow_local_llm', True)
+    assert send(client, auth, original['id'], **payload).status_code == 409
+    assert len(calls) == 1
 
 
 def test_gateway_context_excludes_report_metadata_and_isolated_sessions(client, headers, monkeypatch):
@@ -296,7 +318,7 @@ def test_saved_answer_is_erased_on_report_delete_and_retention(client, headers, 
 def test_concurrent_operation_and_deletion_while_model_waits(client, headers, monkeypatch):
     from app.main import app
     original = report(client, headers)
-    monkeypatch.setattr(get_settings(), 'allow_external_llm', True)
+    monkeypatch.setattr(get_settings(), 'allow_local_llm', True)
     monkeypatch.setattr(get_settings(), 'llm_provider', 'openclaw')
 
     async def scenario():

@@ -3,10 +3,10 @@ from urllib.parse import parse_qs
 
 import httpx
 import pytest
-from test_document_context import parsed
 
 from app.config import Settings
 from app.language import LanguageCheckError, check_language, decode_matches
+from tests.test_document_context import parsed
 
 
 def settings(**options):
@@ -71,3 +71,30 @@ def test_language_excerpt_is_bounded_in_utf16_and_reports_truncation(monkeypatch
     install(monkeypatch, handler)
     result = asyncio.run(check_language(settings(), parsed("😀" * 10001 + "PRIVATE_TAIL")))
     assert result.truncated and result.checked_characters == 10000
+
+
+@pytest.mark.parametrize('misspelled', [False, True])
+def test_acronym_compound_checks_its_suffix_without_destroying_the_acronym(monkeypatch, misspelled):
+    suffix = 'свединиях' if misspelled else 'сведениях'
+    word = 'ИТ-' + suffix
+    calls = []
+    def handler(request):
+        text = parse_qs(request.content.decode())['text'][0]
+        calls.append(text)
+        matches = []
+        if text == word:
+            matches = [{'offset': 0, 'length': len(word), 'message': 'Возможная опечатка',
+                        'rule': {'id': 'MORFOLOGIK_RULE_RU_RU'}, 'replacements': [{'value': 'сведениях'}]}]
+        elif misspelled:
+            assert text == suffix
+            matches = [{'offset': 0, 'length': len(suffix), 'message': 'Возможная опечатка',
+                        'rule': {'id': 'MORFOLOGIK_RULE_RU_RU'}, 'replacements': [{'value': 'сведениях'}]}]
+        return httpx.Response(200, json={'software': {'version': '6.6'}, 'matches': matches})
+    install(monkeypatch, handler)
+    result = asyncio.run(check_language(settings(), parsed(word)))
+    assert calls == [word, suffix]
+    if misspelled:
+        assert len(result.findings) == 1
+        assert 'ИТ-сведениях' in result.findings[0].recommendation
+    else:
+        assert result.findings == []

@@ -1,6 +1,7 @@
 from io import BytesIO
-from docx import Document
+
 import pytest
+from docx import Document
 
 from app.config import get_settings
 from app.providers import ProviderError
@@ -63,7 +64,7 @@ def test_reject_unsupported_format(client, headers):
 
 def test_gateway_failure_preserves_and_saves_rule_results(client, headers, monkeypatch):
     monkeypatch.setattr(get_settings(), "llm_provider", "openclaw")
-    monkeypatch.setattr(get_settings(), "allow_external_llm", True)
+    monkeypatch.setattr(get_settings(), "allow_local_llm", True)
     async def fail(*args, **kwargs):
         assert kwargs["allow_external_transfer"] is True
         raise ProviderError("OpenClaw недоступен: HTTP 503")
@@ -78,10 +79,10 @@ def test_gateway_failure_preserves_and_saves_rule_results(client, headers, monke
     assert client.get(f"/api/v1/reports/{report['id']}", headers=headers).json()["status"] == "partial"
 
 
-@pytest.mark.parametrize("global_consent,request_consent", [(False, False), (False, True), (True, False)])
+@pytest.mark.parametrize("global_consent,request_consent", [(False, False), (False, True)])
 def test_api_privacy_guard(client, headers, monkeypatch, global_consent, request_consent):
     monkeypatch.setattr(get_settings(), "llm_provider", "openclaw")
-    monkeypatch.setattr(get_settings(), "allow_external_llm", global_consent)
+    monkeypatch.setattr(get_settings(), "allow_local_llm", global_consent)
     async def forbidden(*args, **kwargs):
         pytest.fail("Передача контекста запрещена")
     monkeypatch.setattr("app.main.analyze_with_llm", forbidden)

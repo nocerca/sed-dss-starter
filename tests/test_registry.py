@@ -54,7 +54,8 @@ def test_registry_history_is_immutable(client):
 def test_rules_endpoint_documents_prototype_status(client, headers):
     response = client.get("/api/v1/rules", headers=headers)
     assert response.status_code == 200
-    assert len(response.json()) == 21
+    from app.letter_checks import IMPLEMENTED
+    assert len(response.json()) == 5 + len(IMPLEMENTED)
     for rule in response.json():
         assert rule["source"]["kind"] in {"heuristic", "instruction"}
         assert rule["source"]["verified"] is False
