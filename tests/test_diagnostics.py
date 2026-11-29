@@ -6,7 +6,7 @@ from docx import Document
 
 from app.diagnostics import local_warnings, policy_text
 from app.document_parser import ParagraphInfo, ParsedDocument
-from app.rules import inspect_document
+from app.rules import inspect_document, paragraph_split
 from tests.test_letter_checks import evaluate, parsed
 from tests.tools.create_letter_demos import demo_cases
 
@@ -87,11 +87,32 @@ def test_missing_left_indent_is_not_presented_as_a_measured_zero():
     assert 'начало абзаца — 0 мм' not in message
 
 
-def test_legacy_long_paragraph_mentions_measured_length_and_threshold():
+def test_long_paragraph_reports_measured_length_without_inventing_a_split():
     doc = ParsedDocument([ParagraphInfo(0, 'Я' * 700, (), fragment_id='body/p[0]')], 'Я' * 700, 1, 0)
     finding = next(f for f in inspect_document(doc) if f.code == 'LANG_LONG_PARAGRAPH')
     assert '700 символов' in finding.message and '650' in finding.message
-    assert 'а не нарушение инструкции' in finding.message
+    assert finding.severity == 'info'
+    assert 'Рекомендация по читаемости' in finding.message
+    assert 'evidence' not in finding.recommendation
+    assert 'начните новый абзац' not in finding.recommendation
+
+
+def test_long_paragraph_points_to_the_start_of_the_second_topic():
+    first_topic = ('Уточните даты поставки и сведения о партиях. ' * 9).strip()
+    second_topic = 'Кроме того, просим направить сведения об исполнителе. ' + (
+        'Укажите подразделение и согласованный срок для ответа. ' * 7).strip()
+    text = first_topic + ' ' + second_topic
+    doc = ParsedDocument([ParagraphInfo(0, text, (), fragment_id='body/p[0]')], text, 1, 0)
+    finding = next(f for f in inspect_document(doc) if f.code == 'LANG_LONG_PARAGRAPH')
+    assert 'Начните новый абзац перед «Кроме того, просим направить сведения об исполнителе.' in finding.recommendation
+    assert finding.fragment_id == 'body/p[0]' and finding.rule_version == '1.1.0'
+
+
+def test_paragraph_split_can_use_a_sentence_without_a_transition_phrase():
+    first = "Просим " + "сверить сроки поставки и сверить состав партии " * 12 + "подразделения."
+    second = "Материалы можно направить ответственному подразделению в согласованный рабочий период."
+    assert paragraph_split(f"{first} {second}") == len(first) + 1
+    assert paragraph_split(f"{first[:-1]} с. {second}") is None
 
 
 @pytest.mark.parametrize('kind', ['timeout', 'connection', 'bad_json'])

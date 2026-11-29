@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import httpx
 
-from app.config import Settings
+from app.config import MODEL_TIMEOUT_LIMIT_SECONDS, Settings
 from app.document_context import MAX_LLM_CHARACTERS, model_structure
 from app.document_parser import ParsedDocument
 from app.finding_verification import FindingsResult, admit_findings
@@ -25,6 +25,10 @@ SYSTEM_PROMPT = """SED_DSS_OUTPUT=analysis_v1
 Предлагай замечания только с буквальной цитатой из переданного текста письма.
 Для каждого замечания выбери уникальную цитату из одного блока и назови конкретную правку.
 Не добавляй общую оценку соответствия стандартам или просьбу проверить письмо целиком.
+Не оценивай достоверность телефонных номеров и адресов почты по одному письму.
+Не требуй от контактов определённого формата. Если правку нельзя объяснить конкретно, пропусти замечание.
+Подтверждение «указано верно» не является замечанием.
+Утверждение о лишних пробелах должно быть видно в точной цитате.
 Оценивай только наблюдаемые формулировки. Не утверждай отсутствие разделов,
 описаний, кода, реквизитов, подписей или изображений: извлечение неполно.
 Изображения НЕ переданы. Заголовок с двоеточием не доказывает отсутствие содержания.
@@ -128,9 +132,10 @@ async def gateway_completion(settings: Settings, system_prompt: str, context: di
     }
     # Fresh opaque session; never transmit filename, document ID or user ID.
     headers = {"Authorization": f"Bearer {token}", "x-openclaw-session-key": f"sed-dss:{uuid4().hex}"}
+    timeout = min(settings.llm_timeout_seconds, MODEL_TIMEOUT_LIMIT_SECONDS)
     try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(settings.llm_timeout_seconds), follow_redirects=False,
+        async with asyncio.timeout(timeout), httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout), follow_redirects=False,
             trust_env=False,
         ) as client:
             for attempt in range(settings.llm_max_retries + 1):
@@ -164,6 +169,8 @@ async def gateway_completion(settings: Settings, system_prompt: str, context: di
         content = message["content"]
         if not isinstance(content, str):
             raise ProviderError("OpenClaw не вернул текст замечаний")
+    except TimeoutError as exc:
+        raise ProviderError("Истекло время ожидания ответа OpenClaw") from exc
     except httpx.HTTPStatusError as exc:
         raise ProviderError(f"OpenClaw недоступен: HTTP {exc.response.status_code}") from exc
     except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError) as exc:

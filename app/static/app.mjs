@@ -1,5 +1,5 @@
 import {
-  analysisFields, categoryNames, errorText, fileError, formatBytes, formatDate,
+  analysisFields, assistantFailureText, categoryNames, errorText, fileError, formatBytes, formatDate,
   fragmentLabel, methodNames, modeNames, outcomeNames, plural, statusNames, typeNames,
 } from './ui-core.mjs';
 import { createFindingAssistant } from './assistant.mjs';
@@ -62,7 +62,11 @@ async function api(path, options = {}, key = state.apiKey) {
   });
   let body;
   try { body = await response.json(); } catch { body = null; }
-  if (!response.ok) throw new RequestError(response.status, errorText(response.status, body?.detail));
+  if (!response.ok) {
+    const message = response.status === 502 && /^reports\/[^/]+\/assistant$/.test(path)
+      ? assistantFailureText(body?.detail) : errorText(response.status, body?.detail);
+    throw new RequestError(response.status, message);
+  }
   if (body === null) throw new Error('Сервер вернул ответ, который не удалось прочитать. Проверьте отчёты перед повтором.');
   return { body, headers: response.headers };
 }
@@ -295,14 +299,15 @@ function technicalDetails(finding) {
 
 function findingCard(finding, open, index) {
   const level = finding.severity || 'info';
+  const readabilityAdvice = finding.method === 'rule' && finding.code === 'LANG_LONG_PARAGRAPH';
   const summary = node('summary', {}, icon(level === 'info' ? 'info' : 'warning', `finding-icon ${level}`),
     node('div', { class: 'finding-title' }, node('span', { text: finding.message }),
       node('div', { class: 'finding-meta' }, badge(categoryNames[finding.category] || finding.category),
-        node('span', { text: methodNames[finding.method] || finding.method }),
+        node('span', { text: readabilityAdvice ? 'Локальная рекомендация по читаемости' : methodNames[finding.method] || finding.method }),
         level === 'critical' ? badge('Критично', 'critical') : null)), icon('chevron', 'chevron'));
   const body = node('div', { class: 'finding-body' });
   if (finding.evidence && finding.evidence !== finding.message) body.append(node('blockquote', { class: 'evidence', text: finding.evidence }));
-  body.append(detailBlock('Что исправить', finding.recommendation || 'Проверьте замечание вручную.'));
+  body.append(detailBlock(readabilityAdvice ? 'Как улучшить' : 'Что исправить', finding.recommendation || 'Проверьте замечание вручную.'));
   body.append(node('div', { class: 'finding-source' },
     node('span', { text: fragmentLabel(finding.fragment_id) }),
     node('code', { text: finding.source_ref || 'Нормативное основание не установлено' }),

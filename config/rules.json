@@ -1,5 +1,5 @@
 {
-  "version": "letters-0.7.4",
+  "version": "letters-0.7.5",
   "rules": [
     {
       "code": "EMPTY_DOCUMENT",
@@ -96,11 +96,11 @@
     },
     {
       "code": "LANG_LONG_PARAGRAPH",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "category": "language",
       "severity": "info",
-      "description": "Очень длинный абзац: стоит проверить читаемость",
-      "recommendation": "Рассмотрите разделение абзаца на смысловые части.",
+      "description": "Вспомогательная проверка читаемости длинного абзаца",
+      "recommendation": "При необходимости вынесите просьбу или решение в отдельное короткое предложение. Сохраните исходные факты и реквизиты.",
       "implementation": "long_paragraph",
       "source": {
         "kind": "heuristic",

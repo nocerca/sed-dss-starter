@@ -49,11 +49,25 @@ NORMATIVE = re.compile(
     re.IGNORECASE,
 )
 GENERIC_REVIEW = re.compile(
-    r"(?:проверьте|перепроверьте|сверьте|оцените)\s+"
-    r"(?:(?:содержание|контент|текст)(?:\s+(?:письма|документа))?|письмо|документ)"
-    r"(?:\s+вручную)?[.!?…]*",
+    r"(?:(?:проверьте|перепроверьте|сверьте|оцените|уточните)\s+"
+    r"(?:(?:содержание|контент|текст)(?:\s+(?:письма|документа))?|письмо|документ)(?:\s+вручную)?|"
+    r"(?:используйте|укажите|примените)\s+(?:правильн|корректн|стандартн)\w*\s+(?:формат|запис\w*|формулировк\w*)|"
+    r"(?:исправьте|устраните)\s+(?:эту\s+)?ошибку)[.!?…]*",
     re.IGNORECASE,
 )
+CONTACT_FIELD = re.compile(r"\b(?:контакт\w*|телефон\w*|электронн\w*\s+почт\w*|e-?mail)\b", re.IGNORECASE)
+CONTACT_VALIDITY = re.compile(
+    r"\b(?:неверн|некорректн|неправильн|недействительн|неактуальн)\w*\b|"
+    r"\b(?:правильн|корректн|стандартн)\w*\s+формат\b",
+    re.IGNORECASE,
+)
+POSITIVE_ASSESSMENT = re.compile(
+    r"[^.!?\r\n]{1,150}\s+(?:(?:указан|оформлен|заполнен|привед[её]н|написан)\w*\s+(?:верно|корректно|правильно)|"
+    r"(?:верно|корректно|правильно)\s+(?:указан|оформлен|заполнен|привед[её]н|написан)\w*)[.!…]*",
+    re.IGNORECASE,
+)
+EXTRA_SPACES_CLAIM = re.compile(r"\b(?:лишн|двойн|повторн|избыточн)\w*\s+пробел\w*\b", re.IGNORECASE)
+EXTRA_SPACES_EVIDENCE = re.compile(r"[ \t\u00a0\u202f]{2,}|[ \t\u00a0\u202f]+[,;.!?]")
 
 
 def admit_findings(payload: dict, text: str, contexts: list[Context],
@@ -76,6 +90,12 @@ def admit_findings(payload: dict, text: str, contexts: list[Context],
             reason = "visual_claim"
         elif NORMATIVE.search(claim):
             reason = "unverified_normative_claim"
+        elif CONTACT_FIELD.search(claim) and CONTACT_VALIDITY.search(claim):
+            reason = "unverified_contact_claim"
+        elif POSITIVE_ASSESSMENT.fullmatch(candidate.message.strip()) or POSITIVE_ASSESSMENT.fullmatch(recommendation):
+            reason = "positive_assessment"
+        elif EXTRA_SPACES_CLAIM.search(claim) and not EXTRA_SPACES_EVIDENCE.search(candidate.evidence):
+            reason = "unsupported_whitespace_claim"
         elif heading_like(candidate.evidence) or (document and any(
             p.heading_level and p.text.strip() == candidate.evidence.strip() for p in document.paragraphs
         )):

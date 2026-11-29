@@ -73,6 +73,35 @@ export function errorText(status, detail) {
   return typeof detail === 'string' ? detail.slice(0, 1500) : 'Не удалось выполнить запрос. Повторите позже.';
 }
 
+const assistantFailureReasons = new Map([
+  ['Ответ помощника не соответствует ограниченной схеме', 'Модель вернула ответ в неверном формате.'],
+  ['Ответ помощника ссылается на непереданное основание', 'Модель сослалась на источник, которого не было в запросе.'],
+  ['Помощник предложил замену текста вне действия rephrase', 'Модель предложила заменить текст без запроса на переформулировку.'],
+  ['Недостаток данных несовместим с готовой формулировкой', 'Модель предложила готовую формулировку при недостатке данных.'],
+  ['Помощник не вернул выбранную формулировку', 'Модель не вернула переформулированный текст.'],
+  ['В предложении изменились числа, даты, контакты или ссылки', 'В предложении модели изменились числа, даты, контакты или ссылки.'],
+  ['OpenClaw вернул некорректный JSON замечаний', 'Модель вернула ответ в неверном формате.'],
+  ['Ожидался JSON-объект замечаний', 'Модель вернула ответ в неверном формате.'],
+  ['OpenClaw вернул незавершённый ответ или запрос инструмента', 'OpenClaw вернул незавершённый или неподдерживаемый ответ.'],
+  ['OpenClaw попытался вызвать инструмент вместо выдачи замечаний', 'OpenClaw вернул неподдерживаемый ответ.'],
+  ['OpenClaw не вернул текст замечаний', 'OpenClaw не вернул текст ответа.'],
+  ['Ответ OpenClaw превышает допустимый размер', 'Ответ OpenClaw превысил допустимый размер.'],
+  ['Истекло время ожидания ответа OpenClaw', 'Истекло время ожидания ответа OpenClaw.'],
+]);
+
+export function assistantFailureText(detail) {
+  // Only describe known causes from the assistant contract. Other 502 bodies
+  // can originate from intermediaries and may contain arbitrary text.
+  const reason = typeof detail === 'string' ? / Причина: ([^\r\n]{1,180})$/.exec(detail)?.[1] : undefined;
+  let description = assistantFailureReasons.get(reason);
+  if (/^Ошибка ответа OpenClaw: (?:Read|Connect|Write|Pool)Timeout$/.test(reason)) {
+    description = 'Истекло время ожидания ответа OpenClaw.';
+  }
+  const gatewayStatus = /^OpenClaw недоступен: HTTP ([1-5]\d{2})$/.exec(reason);
+  if (gatewayStatus) description = `OpenClaw вернул ошибку HTTP ${gatewayStatus[1]}.`;
+  return `${description || 'Модельный ответ не получен или отклонён проверкой.'} Отчёт сохранён. Для нового запроса нажмите «Новая попытка», затем снова отправьте запрос.`;
+}
+
 export function assistantFields(values, capabilities) {
   const action = values.action || 'explain';
   const useModel = Boolean(values.use_llm);

@@ -1,10 +1,25 @@
-"""Deterministic implementations of explicitly versioned prototype rules."""
+"""Deterministic implementations of explicitly versioned local rules."""
 import re
 
 from app.diagnostics import location
 from app.document_parser import ParsedDocument
 from app.rule_registry import RuleSet, RuleSpec, load_registry
 from app.schemas import DocumentType, Finding
+
+PARAGRAPH_TRANSITION = re.compile(
+    r"(?<=[.!?])\s+(?=(?:Кроме того,|Дополнительно сообщаем\b|Отдельно (?:сообщаем|просим)\b|"
+    r"Также просим\b|По второму вопросу\b))"
+)
+SENTENCE_BOUNDARY = re.compile(r"(?<=[а-яё]{4}[.!?])\s+(?=[А-ЯЁ][а-яё]{2,})")
+
+
+def paragraph_split(text: str) -> int | None:
+    for boundary in (PARAGRAPH_TRANSITION, SENTENCE_BOUNDARY):
+        positions = [match.end() for match in boundary.finditer(text)
+                     if 80 <= match.end() <= len(text) - 80]
+        if positions:
+            return min(positions, key=lambda position: abs(position - len(text) / 2))
+    return None
 
 
 def applicable_rules(
@@ -57,10 +72,19 @@ def inspect_document(
                     break
         elif rule.implementation == "long_paragraph":
             for paragraph in paragraphs:
-                if len(paragraph.text.strip()) > rule.threshold:
-                    findings.append(finding(paragraph.text[:130], paragraph.fragment_id or None,
-                        message=f'{location(paragraph.fragment_id).capitalize()}: в абзаце {len(paragraph.text.strip())} символов при демонстрационном пороге {rule.threshold}. Это сигнал читаемости, а не нарушение инструкции.',
-                        recommendation='Найдите абзац по цитате в evidence. Если он содержит несколько самостоятельных мыслей, разделите его по смыслу. Само превышение порога не требует обязательной правки.'))
+                text = paragraph.text.strip()
+                length = len(text)
+                if length <= rule.threshold:
+                    continue
+                split = paragraph_split(text)
+                recommendation = rule.recommendation
+                if split is not None:
+                    next_sentence = re.split(r"(?<=[.!?])\s+", text[split:], maxsplit=1)[0]
+                    start = next_sentence[:85].rsplit(' ', 1)[0] + '…' if len(next_sentence) > 85 else next_sentence
+                    recommendation = f'Начните новый абзац перед «{start}». Сохраните смысл и реквизиты.'
+                findings.append(finding(text[:280] + '…', paragraph.fragment_id or None,
+                    message=f'{location(paragraph.fragment_id).capitalize()}: в абзаце {length} символов. Рекомендация по читаемости срабатывает при длине больше {rule.threshold} символов.',
+                    recommendation=recommendation))
         elif rule.implementation == "many_fonts":
             fonts = {font for paragraph in paragraphs for font in paragraph.font_names}
             if len(fonts) >= rule.threshold:

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analysisFields, assistantFields, errorText, fileError, formatDate, fragmentLabel, plural } from '../app/static/ui-core.mjs';
+import { analysisFields, assistantFailureText, assistantFields, errorText, fileError, formatDate, fragmentLabel, plural } from '../app/static/ui-core.mjs';
 
 test('upload rejects missing, empty, oversized and unsupported files', () => {
   assert.match(fileError(null), /DOCX/);
@@ -56,6 +56,12 @@ test('local assistant excludes hidden text/question and never infers consent', (
     question: 'hidden question', allow_external_transfer: true }), {
     finding_index: 7, action: 'fix', use_llm: false, allow_external_transfer: false,
   });
+});
+
+test('assistant describes a known timeout without exposing arbitrary failure details', () => {
+  assert.match(assistantFailureText('Сбой. Причина: Истекло время ожидания ответа OpenClaw'), /Истекло время ожидания/);
+  assert.match(assistantFailureText('Сбой. Причина: OpenClaw недоступен: HTTP 503'), /OpenClaw вернул ошибку HTTP 503/);
+  assert.doesNotMatch(assistantFailureText('Сбой. Причина: OpenClaw недоступен: HTTP 503 PRIVATE'), /PRIVATE|503/);
 });
 
 test('model assistant requires explicit mode and preserves the original finding index', () => {

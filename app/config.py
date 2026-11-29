@@ -3,6 +3,8 @@ from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+MODEL_TIMEOUT_LIMIT_SECONDS = 600
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -10,7 +12,7 @@ class Settings(BaseSettings):
     app_api_key: str = "local-dev-only-change-before-exposure"
     llm_provider: str = "none"
     allow_local_llm: bool = False
-    llm_timeout_seconds: int = 630
+    llm_timeout_seconds: int = Field(default=MODEL_TIMEOUT_LIMIT_SECONDS, ge=1)
     llm_max_retries: int = Field(default=0, ge=0, le=2)
     max_document_bytes: int = 5 * 1024 * 1024
     idempotency_secret: str = ""

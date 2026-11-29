@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from tests.tools.create_letter_demos import baseline_document  # noqa: E402
+from app.assistant import FAILED_MESSAGE  # noqa: E402
 
 SYNTHETIC_KEY = 'synthetic-browser-test-key'
 
@@ -233,7 +234,13 @@ def check(base_url: str, screenshots: Path | None) -> None:
                 route.continue_()
                 return
             helper_calls.append(route.request)
-            if len(helper_calls) == 1:
+            if data.get('question') == 'Почему ответ отклонён?':
+                route.fulfill(status=502, json={'detail': FAILED_MESSAGE +
+                    ' Причина: В предложении изменились числа, даты, контакты или ссылки'})
+            elif data.get('question') == 'Доступен ли шлюз?':
+                route.fulfill(status=502, json={'detail': FAILED_MESSAGE +
+                    ' Причина: PRIVATE_TEST_DETAIL <img src=x>'})
+            elif len(helper_calls) == 1:
                 route.fulfill(json=helper_response(route.request, status='insufficient_data'))
             elif data['action'] == 'rephrase':
                 route.fulfill(json=helper_response(route.request, suggestion='Просим направить 12 экземпляров до 24.12.2025.'))
@@ -268,8 +275,20 @@ def check(base_url: str, screenshots: Path | None) -> None:
         page.locator('#assistant-submit').click()
         expect(page.locator('#assistant-answer')).to_contain_text('Ответ модели')
         assert len(helper_network_failure) == 2 and helper_network_failure[0] == helper_network_failure[1]
+        page.locator('#assistant-question').fill('Почему ответ отклонён?')
+        page.locator('#assistant-submit').click()
+        expect(page.locator('#assistant-error')).to_contain_text('изменились числа, даты, контакты или ссылки')
+        expect(page.locator('#assistant-error')).to_contain_text('Отчёт сохранён')
+        request_count = len(helper_calls)
+        page.locator('#assistant-new-attempt').click()
+        expect(page.locator('#assistant-error')).to_be_hidden()
+        assert len(helper_calls) == request_count
+        page.locator('#assistant-question').fill('Доступен ли шлюз?')
+        page.locator('#assistant-submit').click()
+        expect(page.locator('#assistant-error')).to_contain_text('Модельный ответ не получен или отклонён')
+        expect(page.locator('#assistant-error')).not_to_contain_text('PRIVATE_TEST_DETAIL')
         page.locator('#close-assistant').click()
-        print('OK: assistant local model, insufficient data, rephrasing, XSS text and uncertain retry')
+        print('OK: assistant local model, rephrasing, safe failure reasons and explicit or idempotent retry')
 
         assert page.locator('#external-consent').count() == 0
         assert page.locator('#assistant-consent').count() == 0

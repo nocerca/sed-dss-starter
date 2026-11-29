@@ -111,7 +111,7 @@ def test_changes_to_bytes_metadata_profile_model_and_rule_state_invalidate(clien
         response = send(client, headers, changed, **form)
         assert response.status_code == 200 and response.headers['Analysis-Cache'] == 'miss'
         assert response.json()['id'] != baseline
-    monkeypatch.setattr(get_settings(), 'llm_timeout_seconds', 631)
+    monkeypatch.setattr(get_settings(), 'llm_timeout_seconds', 599)
     assert send(client, headers, file).headers['Analysis-Cache'] == 'miss'
     with SessionLocal() as db:
         rule = db.get(RuleDefinition, 'CONTENT_VAGUE_DEADLINE')

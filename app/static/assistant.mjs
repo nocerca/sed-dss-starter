@@ -100,7 +100,7 @@ export function createFindingAssistant({ api, node, icon, detailBlock, getReport
       if (current !== generation) return;
       if (failure.status === 401) { clear(); unauthorized(failure); return; }
       if (failure.status === 502) {
-        error('Модельный ответ не получен или отклонён проверкой. Исходный отчёт сохранён. Для отдельного нового вызова нажмите «Новая попытка».');
+        error(failure.message);
         $('#assistant-new-attempt').hidden = false;
       } else if (failure.status === 410 || failure.status === 404) {
         error('Исходный отчёт или замечание недоступны. Закройте помощника и обновите список отчётов.');
@@ -146,7 +146,7 @@ export function createFindingAssistant({ api, node, icon, detailBlock, getReport
     pending = null;
     $('#assistant-new-attempt').hidden = true;
     error();
-    toast('Подготовлена новая попытка. Перед отправкой модели нужно новое согласие.');
+    toast('Новая попытка готова. Отправьте запрос модели.');
   });
   return { open, clear };
 }

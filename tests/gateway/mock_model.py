@@ -51,6 +51,14 @@ class Handler(BaseHTTPRequestHandler):
             "category": "content", "severity": "info",
             "message": "Содержание письма соответствует стандартам.", "evidence": quote,
             "recommendation": "Проверьте содержание письма.",
+        }, {
+            "category": "content", "severity": "info",
+            "message": "Номер телефона указан неверно.", "evidence": quote,
+            "recommendation": "Используйте корректный формат контактов.",
+        }, {
+            "category": "content", "severity": "info",
+            "message": "Дата и номер письма указаны верно.", "evidence": quote,
+            "recommendation": "Дата и номер письма указаны корректно.",
         }]}
         if assistant:
             findings = {'status': 'completed', 'answer': 'Синтетический ответ: уточните срок по согласованным данным.',

@@ -112,6 +112,18 @@ def test_timeout_is_reported_safely(monkeypatch):
         asyncio.run(analyze_with_llm(settings(), "письмо", [], allow_external_transfer=True))
 
 
+def test_model_deadline_covers_the_whole_gateway_call(monkeypatch):
+    assert settings().llm_timeout_seconds == 600
+
+    async def handler(request):
+        await asyncio.sleep(30)
+        pytest.fail("The overall deadline did not cancel the call")
+
+    install_transport(monkeypatch, handler)
+    with pytest.raises(ProviderError, match="Истекло время ожидания ответа OpenClaw"):
+        asyncio.run(analyze_with_llm(settings(llm_timeout_seconds=1), "синтетическое письмо", []))
+
+
 @pytest.mark.parametrize("content", [None, "не JSON", '{"findings": [{"evidence": "нет"}]}'])
 def test_malformed_gateway_result(monkeypatch, content):
     install_transport(monkeypatch, lambda request: httpx.Response(200, json={
