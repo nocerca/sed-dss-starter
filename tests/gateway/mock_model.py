@@ -47,6 +47,10 @@ class Handler(BaseHTTPRequestHandler):
             "code": "SEMANTIC_DEMO", "category": "content", "severity": "info",
             "message": "Уточните учебный запрос", "evidence": quote,
             "recommendation": "Уточните перечень", "source_ref": None,
+        }, {
+            "category": "content", "severity": "info",
+            "message": "Содержание письма соответствует стандартам.", "evidence": quote,
+            "recommendation": "Проверьте содержание письма.",
         }]}
         if assistant:
             findings = {'status': 'completed', 'answer': 'Синтетический ответ: уточните срок по согласованным данным.',

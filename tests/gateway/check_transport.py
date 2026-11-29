@@ -27,6 +27,7 @@ for marker in ("FIRST_SYNTHETIC_MARKER", "SECOND_SYNTHETIC_MARKER"):
     assert len(result) == 1, "Gateway did not return the synthetic finding"
     assert result[0].code == "SEMANTIC_DEMO"
     assert result[0].verified is False
+    assert result.rejected == {"unverified_normative_claim": 1}
 assert httpx.get("http://mock-model:8002/state", trust_env=False).json()["calls"] == 2
 headers = {"X-API-Key": "synthetic-api-key", "Idempotency-Key": uuid4().hex}
 letter = synthetic_docx()
@@ -48,7 +49,10 @@ report = next(response.json() for response in responses if response.status_code 
 assert report["mode"] == "hybrid" and report["status"] == "completed"
 assert report["external_document_id"] == "PRIVATE-SED-ID"
 assert report["ruleset_version"] == "letters-0.7.4"
-assert report["metrics"]["llm_validation"]["added_to_report"] == 1
+validation = report["metrics"]["llm_validation"]
+assert validation["added_to_report"] == 1
+assert validation["rejected_by_reason"] == {"unverified_normative_claim": 1}
+assert [finding["code"] for finding in report["findings"] if finding["method"] == "llm"] == ["SEMANTIC_DEMO"]
 assert report["metrics"]["timings_ms"]["llm_gateway_ms"] >= 0
 assert post_report().json()["id"] == report["id"]
 assert httpx.get("http://mock-model:8002/state", trust_env=False).json()["calls"] == 3

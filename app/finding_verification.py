@@ -42,7 +42,18 @@ ABSENCE = re.compile(
     r"без\s+(?:описан\w*|код\w*|скриншот\w*|изображен\w*)|не\s+хвата\w*|"
     r"не\s+(?:присутств\w*|обнаруж\w*)|\bmissing\b|not\s+(?:provided|present)", re.IGNORECASE,
 )
-NORMATIVE = re.compile(r"\bГОСТ\b|обязательн\w*\s+(?:реквизит\w*|подпис\w*|печать)|наруш\w*\s+норм\w*", re.IGNORECASE)
+NORMATIVE = re.compile(
+    r"\bГОСТ\b|обязательн\w*\s+(?:реквизит\w*|подпис\w*|печать)|наруш\w*\s+норм\w*|"
+    r"\bсоответств\w*\s+(?:(?:действующ\w*|установленн\w*|общепринят\w*)\s+)?"
+    r"(?:стандарт\w*|норматив\w*|нормам)\b",
+    re.IGNORECASE,
+)
+GENERIC_REVIEW = re.compile(
+    r"(?:проверьте|перепроверьте|сверьте|оцените)\s+"
+    r"(?:(?:содержание|контент|текст)(?:\s+(?:письма|документа))?|письмо|документ)"
+    r"(?:\s+вручную)?[.!?…]*",
+    re.IGNORECASE,
+)
 
 
 def admit_findings(payload: dict, text: str, contexts: list[Context],
@@ -54,6 +65,8 @@ def admit_findings(payload: dict, text: str, contexts: list[Context],
     seen = set()
     for candidate in candidates.findings:
         claim = candidate.message + " " + candidate.recommendation
+        recommendation = candidate.recommendation.strip()
+        fragment_id = fragment_for_evidence(document, candidate.evidence) if document else None
         reason = None
         if not candidate.evidence.strip() or candidate.evidence not in text:
             reason = "quote_not_found"
@@ -67,6 +80,10 @@ def admit_findings(payload: dict, text: str, contexts: list[Context],
             p.heading_level and p.text.strip() == candidate.evidence.strip() for p in document.paragraphs
         )):
             reason = "heading_only"
+        elif not recommendation or GENERIC_REVIEW.fullmatch(recommendation):
+            reason = "generic_recommendation"
+        elif document is not None and fragment_id is None:
+            reason = "fragment_not_identified"
         key = (candidate.category, candidate.evidence.casefold().strip())
         if not reason and key in seen:
             reason = "duplicate"
@@ -82,6 +99,6 @@ def admit_findings(payload: dict, text: str, contexts: list[Context],
             recommendation=candidate.recommendation,
             source_ref=candidate.source_ref if candidate.source_ref in normative_refs else None,
             method="llm", verified=False,
-            fragment_id=fragment_for_evidence(document, candidate.evidence) if document else None,
+            fragment_id=fragment_id,
         ))
     return FindingsResult(accepted, len(candidates.findings), dict(rejected))
