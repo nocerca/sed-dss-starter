@@ -35,6 +35,7 @@ DATE_CANDIDATE = re.compile(r'^(?:Дата(?:\s+(?:документа|письм
     r'(?:\d{1,4}[./-]\d{1,2}[./-]\d{1,4}|\d{1,2}\s+[А-Яа-яЁё]+\s+\d{2,4})(?:\s|$|№)', re.I)
 SIGNER = re.compile(r'^(?:За\s+|/\s*)?(?:Ректор(?:а)?|Проректор(?:а)?|Директор(?:а)?|Начальник(?:а)?|Руководител(?:ь|я)|Заведующ(?:ий|ая)|Заместител(?:ь|я))\b', re.I)
 INITIALS_NAME = re.compile(r'(?<![А-Яа-яЁё])([А-ЯЁ]\.\s*[А-ЯЁ]\.\s*[А-ЯЁ][а-яё-]+)')
+SURNAME_INITIALS = re.compile(r'[А-ЯЁ][а-яё-]+\s+[А-ЯЁ]\.\s*[А-ЯЁ]\.')
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,7 @@ class Roles:
     basis: dict[str, str]
 
 
-def identify_roles(document: ParsedDocument) -> Roles:
+def identify_roles(document: ParsedDocument, layout: LayoutResult | None = None) -> Roles:
     """Use visible layout/text anchors, never instructions or custom role tags in uploads."""
     body = [p for p in document.paragraphs if p.location == "body" and p.text.strip()]
     blocks: dict[str, list[ParagraphInfo]] = {key: [] for key in (
@@ -74,7 +75,7 @@ def identify_roles(document: ParsedDocument) -> Roles:
                 blocks['incoming_reference'].append(p)
             if re.fullmatch(r'ПИСЬМО[.!]?', text):
                 blocks['document_kind'].append(p)
-            if (re.match(r"^(?:Генеральному директору|Директору|Ректору|Руководителю|Начальнику|Копия\s*:?)\b", text, re.I)
+            if (re.match(r"^(?:Генеральному директору|Директору|Ректору|Проректору|Председателю|Руководителю|Начальнику|Копия\s*:?)\b", text, re.I)
                     and not text.startswith("На №")) or (
                     (p.left_indent_mm or 0) >= 60
                     and re.match(r'^(?:Министерств|ООО\b|АО\b|ПАО\b|ФГБУ\b)', text)):
@@ -89,7 +90,8 @@ def identify_roles(document: ParsedDocument) -> Roles:
                 if p in blocks['recipient_anchor'] or p in blocks['date'] or p in blocks['subject'] or BODY_START.match(text):
                     break
                 if role == 'recipient':
-                    continuation = bool(INITIALS_NAME.fullmatch(text) or re.fullmatch(FULL_NAME, text)
+                    continuation = bool(INITIALS_NAME.fullmatch(text) or SURNAME_INITIALS.fullmatch(text)
+                        or re.fullmatch(FULL_NAME, text)
                         or re.match(r'^(?:ООО\b|АО\b|ПАО\b|ФГБУ\b|\d{6}\b)', text))
                 else:
                     continuation = bool(re.search(r'@|\b(?:ИНН|КПП)\b', text) or re.match(r'^(?:Тел\.?|Телефон)\s*:', text, re.I))
@@ -122,7 +124,12 @@ def identify_roles(document: ParsedDocument) -> Roles:
             if SIGNER.match(neighbour.text.strip()) or not ('/table[' in anchor.fragment_id and '/table[' in neighbour.fragment_id):
                 break
     # Executor can be in the body, a table, or a footer. Do not equate footer absence with absence.
+    active_footer = None
+    if len(document.sections) == 1 and layout is not None and len(layout.pages) == 1:
+        active_footer = 'first_page_footer' if document.sections[0].different_first_page else 'footer'
     for p in document.paragraphs:
+        if active_footer and 'footer' in p.location and p.location != active_footer:
+            continue
         text = p.text.strip()
         if re.match(r"^Исполнитель\s*:", text, re.I) or (
             "footer" in p.location and re.match(FULL_NAME + r"(?:\s|$)", text)
@@ -191,7 +198,7 @@ def _date_valid(text: str) -> bool:
 
 def evaluate_policy(document: ParsedDocument, rules: list[RuleSpec],
                     layout: LayoutResult | None = None) -> tuple[list[Finding], dict]:
-    roles = identify_roles(document)
+    roles = identify_roles(document, layout)
     findings = []
     outcomes = []
     body_font = _uniform_body_font(roles)
@@ -258,11 +265,17 @@ def evaluate_policy(document: ParsedDocument, rules: list[RuleSpec],
             observed = {}
             valid = None
             if rule.code.endswith("_FONT") or rule.code == "ORG_BODY_FONT_SIZE":
+                executor_formats = set()
                 for run in paragraph.runs:
                     if not run.text.strip():
                         continue
                     observed = {"family": run.effective_font_name, "size_pt": run.effective_font_size_pt,
                                 "bold": run.effective_bold}
+                    if rule.code == 'ORG_EXECUTOR_FONT':
+                        format_key = tuple(observed.values())
+                        if format_key in executor_formats:
+                            continue
+                        executor_formats.add(format_key)
                     if rule.code == "ORG_BODY_FONT":
                         valid = None if observed["family"] is None else _font(observed["family"]) == "times new roman"
                     elif rule.code == "ORG_BODY_FONT_SIZE":

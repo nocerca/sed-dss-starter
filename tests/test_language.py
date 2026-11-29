@@ -54,6 +54,22 @@ def test_malformed_offsets_do_not_create_invented_quotes():
     assert decode_matches(payload, d.text, d) == []
 
 
+@pytest.mark.parametrize("word,retained", [
+    ("медико-профилактического", False),
+    ("Медико-профилактическому", False),
+    ("медико-прафилактического", True),
+])
+def test_dictionary_rejects_known_term_without_hiding_other_words(word, retained):
+    doc = parsed(word)
+    payload = {"matches": [{"offset": 0, "length": len(word), "message": "Возможно найдена орфографическая ошибка.",
+                            "rule": {"id": "MORFOLOGIK_RULE_RU_RU"}, "replacements": []}]}
+    findings = decode_matches(payload, doc.text, doc)
+    assert bool(findings) is retained
+    if retained:
+        assert 'Словарь' in findings[0].message
+        assert 'по объяснению' not in findings[0].recommendation
+
+
 @pytest.mark.parametrize("status", [302, 401, 500])
 def test_language_errors_do_not_expose_response_body(monkeypatch, status):
     install(monkeypatch, lambda request: httpx.Response(status, text="PRIVATE_SOURCE SECRET"))

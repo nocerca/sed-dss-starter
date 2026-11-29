@@ -15,6 +15,11 @@ from app.schemas import Finding
 MAX_TEXT_UNITS = 20000
 MAX_RESPONSE_BYTES = 1024 * 1024
 ACRONYM_COMPOUND = re.compile(r'([А-ЯЁA-Z]{2,12})-([а-яё]{2,60})')
+RUSSIAN_SPELLING = 'MORFOLOGIK_RULE_RU_RU'
+# Attested in the approved title of the university's centre: https://szgmu.ru/rus/s/1005/
+KNOWN_MEDICAL_COMPOUND = re.compile(
+    r'медико-профилактическ(?:ий|ая|ое|ие|ого|ому|им|ом|ой|ую|ою|их|ими)', re.I,
+)
 
 
 class LanguageCheckError(RuntimeError):
@@ -82,10 +87,20 @@ def decode_matches(payload: dict, text: str, document: ParsedDocument) -> list[F
         replacements = match.get("replacements", [])
         suggestions = [r["value"][:80] for r in replacements[:3]
                        if isinstance(r, dict) and isinstance(r.get("value"), str)] if isinstance(replacements, list) else []
+        if rule_id == RUSSIAN_SPELLING and KNOWN_MEDICAL_COMPOUND.fullmatch(evidence):
+            continue
+        quoted = f'«{evidence[:100]}»'
+        if suggestions:
+            recommendation = f"Для фрагмента {quoted} движок предлагает: " + "; ".join(suggestions)
+        elif rule_id == RUSSIAN_SPELLING:
+            message = f"Словарь LanguageTool не распознал {quoted}."
+            recommendation = "Сверьте написание со словарём или официальным названием. Правка нужна, если написание отличается от источника."
+        else:
+            recommendation = f"Сверьте фрагмент {quoted} с описанием замечания."
         findings.append(Finding(
             code=("LT_" + rule_id)[:90], category="language", severity="info",
             message=message[:1000], evidence=evidence[:600],
-            recommendation=(f"Для фрагмента «{evidence[:100]}» движок предлагает: " + "; ".join(suggestions)) if suggestions else f"Проверьте фрагмент «{evidence[:100]}» по объяснению замечания. Готового варианта исправления LanguageTool не предложил.",
+            recommendation=recommendation,
             source_ref=f"LanguageTool:6.6:{rule_id}", method="language_tool", verified=False,
             fragment_id=fragment_for_evidence(document, evidence), rule_version="6.6",
         ))

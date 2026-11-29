@@ -5,7 +5,8 @@ import pytest
 from docx.shared import Mm, Pt
 
 from app.document_parser import parse_docx
-from app.letter_checks import IMPLEMENTED, PROFILE_ID, evaluate_policy
+from app.letter_checks import IMPLEMENTED, PROFILE_ID, evaluate_policy, identify_roles
+from app.layout import LayoutPage, LayoutResult
 from app.rule_registry import load_registry
 from app.rules import applicable_rules
 from app.schemas import DocumentType
@@ -18,9 +19,41 @@ def parsed(document):
     return parse_docx(stream.getvalue())
 
 
-def evaluate(document):
+def evaluate(document, layout=None):
     rules = applicable_rules(load_registry(), DocumentType.request, None, policy_profile=PROFILE_ID)
-    return evaluate_policy(document, rules)
+    return evaluate_policy(document, rules, layout)
+
+
+def test_recipient_chair_and_surname_first_are_one_block():
+    document = baseline_document()
+    document.paragraphs[2].runs[0].text = 'Председателю учебной комиссии, проректору учебной организации'
+    name = document.paragraphs[3]
+    name.runs[0].text = 'Примерову А.Б.'
+    name.runs[0].font.size = Pt(9)
+    parsed_doc = parsed(document)
+    roles = identify_roles(parsed_doc)
+    assert len(roles.blocks['recipient_anchor']) == 1
+    assert [p.text for p in roles.blocks['recipient']][-1] == name.text
+    findings, _ = evaluate(parsed_doc)
+    assert any(f.code == 'ORG_RECIPIENT_FONT' and f.observed['size_pt'] == 9 for f in findings)
+
+
+def test_single_page_checks_active_executor_footer_and_groups_identical_runs():
+    document = baseline_document()
+    section = document.sections[0]
+    section.different_first_page_header_footer = True
+    for paragraph in section.footer.paragraphs:
+        paragraph.paragraph_format.line_spacing = 1
+    first = section.first_page_footer.paragraphs[0]
+    first.paragraph_format.line_spacing = Pt(12)
+    for text in ('Пример ', 'Примерович ', 'Примеров 000-00-00'):
+        first.add_run(text).font.size = Pt(11)
+    layout = LayoutResult(engine='synthetic layout',
+                          pages=[LayoutPage(number=1, width_pt=595, height_pt=842, lines=[])])
+    findings, _ = evaluate(parsed(document), layout)
+    executor = [f for f in findings if f.code.startswith('ORG_EXECUTOR_')]
+    assert [f.code for f in executor] == ['ORG_EXECUTOR_FONT']
+    assert '/first_page_footer/' in executor[0].fragment_id
 
 
 def test_baseline_and_both_date_formats_are_allowed():

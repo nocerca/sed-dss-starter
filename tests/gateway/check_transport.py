@@ -49,7 +49,7 @@ assert any(response.status_code == 200 for response in responses)
 report = next(response.json() for response in responses if response.status_code == 200)
 assert report["mode"] == "hybrid" and report["status"] == "completed"
 assert report["external_document_id"] == "PRIVATE-SED-ID"
-assert report["ruleset_version"] == "letters-0.7.5"
+assert report["ruleset_version"] == "letters-0.7.6"
 validation = report["metrics"]["llm_validation"]
 assert validation["added_to_report"] == 1
 assert validation["rejected_by_reason"] == rejected_findings

@@ -48,6 +48,7 @@ class SectionInfo:
     right_margin_mm: float | None
     gutter_mm: float | None = None
     mirrored_margins: bool = False
+    different_first_page: bool = False
 
 
 @dataclass(frozen=True)
@@ -346,7 +347,8 @@ def _parse_docx(data: bytes) -> ParsedDocument:
                 "page_width", "page_height", "top_margin", "bottom_margin", "left_margin", "right_margin"
             )
         ), gutter_mm=millimeters(section.gutter),
-            mirrored_margins=document.settings.element.find(qn("w:mirrorMargins")) is not None))
+            mirrored_margins=document.settings.element.find(qn("w:mirrorMargins")) is not None,
+            different_first_page=section.different_first_page_header_footer))
         for name in ("header", "footer", "first_page_header", "first_page_footer", "even_page_header", "even_page_footer"):
             part = getattr(section, name)
             # Linked sections reuse an earlier definition; do not count it twice or
