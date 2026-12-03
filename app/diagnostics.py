@@ -153,6 +153,9 @@ def policy_text(code: str, fragment: str | None, expected: dict, observed: dict,
                 'Установите начало первой строки на 1,25 см от левого поля. '
                 f'Сейчас отступ первой строки — {number(first)} мм, левый отступ абзаца — {number(left)} мм; учитывайте оба значения.')
     if 'SPACING' in code:
+        if code == 'ORG_EXECUTOR_SPACING':
+            return ('Установите межстрочный интервал исполнителя 12 пт.',
+                    'Word → Абзац → Междустрочный интервал → «Точно». В поле «Значение» укажите 12 пт.')
         requirement = '12 пт «точно»' if code == 'ORG_EXECUTOR_SPACING' else 'от 12 пт «точно» до двойного'
         action = ('Задайте для блока исполнителя режим «точно» и значение 12 пт.'
                   if code == 'ORG_EXECUTOR_SPACING' else

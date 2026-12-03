@@ -12,6 +12,7 @@ from tests.test_providers import candidate
     ({"claim_type": "visual_issue"}, "unobservable_claim"),
     ({"category": "formatting"}, "visual_claim"),
     ({"message": "Это нарушение ГОСТ"}, "unverified_normative_claim"),
+    ({"message": "Законодательство не запрещает отправку сведений"}, "unverified_normative_claim"),
     ({"evidence": "выдуманная цитата"}, "quote_not_found"),
 ])
 def test_unobservable_or_unsupported_claims_are_discarded(change, reason):
