@@ -17,22 +17,29 @@ class FindingsResult(list[Finding]):
 
 
 def reconcile_contextual_advice(findings: list[Finding]) -> int:
-    """Keep spelling evidence but defer isolated substitutions to contextual review.
+    """Consolidate dictionary advice covered by a deterministic contextual check.
 
-    This never removes a formal finding or declares the model recommendation
-    correct. Both original evidence and the separate unverified review remain.
+    An unverified model suggestion only qualifies the spelling recommendation.
     """
     contextual = [f for f in findings if (f.method == 'llm' or f.code == 'CONTENT_ATTACHMENT_DELIVERY_WORDING') and f.category == 'content'
                   and f.fragment_id and f.recommendation]
     changed = 0
+    redundant = []
     for finding in findings:
         if finding.method != 'language_tool' or not finding.fragment_id or 'движок предлагает:' not in finding.recommendation.casefold():
             continue
         if any(f.fragment_id == finding.fragment_id and finding.evidence in f.evidence
                and len(f.evidence) <= len(finding.evidence) + 40 for f in contextual):
+            if any(f.code == 'CONTENT_ATTACHMENT_DELIVERY_WORDING' and f.fragment_id == finding.fragment_id
+                   and finding.evidence in f.evidence for f in contextual):
+                redundant.append(finding)
+                changed += 1
+                continue
             finding.recommendation = ('Проверьте написание и смысл в контексте. По этому же фрагменту '
                 'есть отдельное содержательное замечание. Сверьте смысл и фактические обстоятельства перед правкой.')
             changed += 1
+    for finding in redundant:
+        findings.remove(finding)
     return changed
 
 

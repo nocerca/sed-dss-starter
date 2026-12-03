@@ -31,6 +31,28 @@ def test_matching_incoming_references_are_not_flagged_as_inconsistent():
     assert not any(f.code == 'ORG_RESPONSE_REFERENCE' for f in findings)
 
 
+def test_incoming_reference_is_optional_and_outgoing_date_is_not_compared():
+    findings, metrics = evaluate(parsed(baseline_document()))
+    assert not any(f.code == 'ORG_RESPONSE_REFERENCE' for f in findings)
+    row = next(r for r in metrics['results'] if r['code'] == 'ORG_RESPONSE_REFERENCE')
+    assert row['outcome'] == 'not_applicable'
+
+
+def test_delivery_spelling_duplicate_is_removed_but_other_locations_remain():
+    from app.finding_verification import reconcile_contextual_advice
+    from app.schemas import Finding
+    spelling = Finding(code='LT_SPELLING', category='language', severity='info',
+        message='Опечатка', evidence='электирическом', recommendation='Движок предлагает: электрическом',
+        method='language_tool', verified=False, fragment_id='body/p[1]')
+    elsewhere = spelling.model_copy(update={'fragment_id': 'body/p[2]'})
+    advice = Finding(code='CONTENT_ATTACHMENT_DELIVERY_WORDING', category='content', severity='info',
+        message='Проверьте смысл', evidence='в электирическом виде',
+        recommendation='Укажите «в электронном виде».', fragment_id='body/p[1]')
+    findings = [spelling, elsewhere, advice]
+    assert reconcile_contextual_advice(findings) == 1
+    assert findings == [elsewhere, advice]
+
+
 @pytest.mark.parametrize(('text', 'expected'), [
     ('Приложение: в электрическом виде.', True),
     ('Приложение: в электирическом виде.', True),

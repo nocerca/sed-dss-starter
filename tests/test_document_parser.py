@@ -21,6 +21,50 @@ def test_parsing_docx():
     assert "Просим" in d.text
 
 
+def test_white_template_markers_are_filtered_but_white_words_are_kept():
+    from docx.shared import RGBColor
+    doc = Document()
+    p = doc.add_paragraph()
+    p.add_run('⚓^^Ω').font.color.rgb = RGBColor(255, 255, 255)
+    p.add_run('Скрытый текст').font.hidden = True
+    p.add_run('Дата').font.color.rgb = RGBColor(255, 255, 255)
+    p.add_run(' № 001')
+    stream = BytesIO()
+    doc.save(stream)
+    assert parse_docx(stream.getvalue()).text == 'Дата № 001'
+
+
+def test_numbered_indents_use_level_properties_and_explicit_paragraph_overrides():
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Mm
+    doc = Document()
+    numbering = doc.part.numbering_part.element
+    level = numbering.xpath('./w:abstractNum/w:lvl')[0]
+    abstract_id = level.getparent().get(qn('w:abstractNumId'))
+    number = next(n for n in numbering.findall(qn('w:num'))
+                  if n.find(qn('w:abstractNumId')).get(qn('w:val')) == abstract_id)
+    ind = level.find('./' + qn('w:pPr') + '/' + qn('w:ind'))
+    ind.set(qn('w:left'), '1080')
+    ind.set(qn('w:hanging'), '360')
+    for explicit in (False, True):
+        paragraph = doc.add_paragraph('Синтетический пункт')
+        properties = paragraph._p.get_or_add_pPr()
+        num = OxmlElement('w:numPr')
+        for tag, value in (('w:numId', number.get(qn('w:numId'))), ('w:ilvl', '0')):
+            element = OxmlElement(tag)
+            element.set(qn('w:val'), value)
+            num.append(element)
+        properties.append(num)
+        if explicit:
+            paragraph.paragraph_format.left_indent = Mm(25.4)
+    stream = BytesIO()
+    doc.save(stream)
+    first, second = parse_docx(stream.getvalue()).paragraphs
+    assert (first.left_indent_mm, first.first_line_indent_mm) == (19.05, -6.35)
+    assert (second.left_indent_mm, second.first_line_indent_mm) == (25.4, -6.35)
+
+
 def test_reject_corrupt_archive():
     with pytest.raises(DocumentParseError):
         parse_docx(b"not-a-zip")

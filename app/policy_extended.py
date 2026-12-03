@@ -195,11 +195,13 @@ def evaluate_extended(rule: RuleSpec, document: ParsedDocument, blocks: dict,
         date_conflict = bool(header_dates and body_dates and not header_dates.intersection(body_dates))
         number_conflict = bool(header_numbers and body_numbers and not header_numbers.intersection(body_numbers))
         conflict = date_conflict or number_conflict
+        outcome = 'needs_review' if conflict else ('pass' if headers and (header_dates or header_numbers)
+                  and (body_dates or body_numbers) else 'not_applicable')
         emit(headers[0] if headers else None, {'header_dates': sorted(header_dates), 'opening_dates': sorted(body_dates),
              'header_numbers': sorted(header_numbers), 'opening_numbers': sorted(body_numbers),
              'date_conflict': date_conflict, 'number_conflict': number_conflict},
-             'needs_review' if conflict else None,
-             'В ссылке в шапке и начале текста различаются ' + ('даты и номера' if date_conflict and number_conflict else 'даты' if date_conflict else 'номера') + ' входящих документов.' if conflict else 'Для полной сверки ответного письма нужны реквизиты исходного входящего документа и связь СЭД.',
+             outcome,
+             'В ссылке в шапке и начале текста различаются ' + ('даты и номера' if date_conflict and number_conflict else 'даты' if date_conflict else 'номера') + ' входящих документов.' if conflict else 'Совпадение проверяемых реквизитов подтверждено.' if outcome == 'pass' else 'Нет двух явно указанных ссылок для сравнения.',
              'Сопоставьте ссылки с входящим письмом. Несколько цитируемых писем могут иметь разные даты; правильное значение автоматически не выбирается.', review=conflict)
     elif code in {'LANG_DUPLICATES', 'LANG_BALANCED_MARKS', 'LANG_BUSINESS_CLARITY'}:
         found = False

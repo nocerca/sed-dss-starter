@@ -299,6 +299,16 @@ def evaluate_policy(document: ParsedDocument, rules: list[RuleSpec],
             if rule.code == "ORG_BODY_FIRST_LINE":
                 observed = {"first_line_mm": paragraph.first_line_indent_mm,
                             "left_indent_mm": paragraph.left_indent_mm}
+                if paragraph.numbered:
+                    observed['numbered'] = True
+                    first, left = paragraph.first_line_indent_mm, paragraph.left_indent_mm
+                    if first is not None and left is not None:
+                        observed['marker_start_mm'] = round(first + left, 3)
+                        record(rule, paragraph.fragment_id, expected, observed, 'not_applicable',
+                               roles.basis[role],
+                               message=f'Пункт списка: номер начинается на {first + left:.2f} мм, текст — на {left:.2f} мм от левого поля.',
+                               recommendation='Для списка настройте положение номера и текста в параметрах нумерации Word. Инструкция разрешает арабскую нумерацию пунктов и не задаёт отдельный числовой отступ списка.')
+                        continue
                 if paragraph.first_line_indent_mm is not None and not paragraph.numbered and not paragraph.text.startswith("\t") and "/table[" not in paragraph.fragment_id:
                     valid = abs(paragraph.first_line_indent_mm + (paragraph.left_indent_mm or 0) - 12.5) <= 0.1
             elif rule.code in {"ORG_BODY_LINE_SPACING", "ORG_EXECUTOR_SPACING"}:
@@ -369,6 +379,22 @@ def evaluate_policy(document: ParsedDocument, rules: list[RuleSpec],
                 # A label alone does not establish that this is recipient 2..4.
                 valid = None if observed["copy_label_found"] else True
             record(rule, paragraph.fragment_id, expected, observed, valid, roles.basis[role])
+    grouped = {}
+    compact = []
+    for finding in findings:
+        if finding.code not in {'ORG_EXECUTOR_FONT', 'ORG_EXECUTOR_SPACING'}:
+            compact.append(finding)
+            continue
+        key = (finding.code, json.dumps(finding.expected, sort_keys=True),
+               json.dumps(finding.observed, sort_keys=True))
+        if key in grouped:
+            target = grouped[key]
+            target.observed.setdefault('fragments', [target.fragment_id]).append(finding.fragment_id)
+            target.recommendation = finding.recommendation + f" Примените ко всем {len(target.observed['fragments'])} отмеченным фрагментам блока исполнителя."
+        else:
+            grouped[key] = finding
+            compact.append(finding)
+    findings = compact
     counts = Counter(result["outcome"] for result in outcomes)
     # The complete source catalogue remains visible even where the machine
     # cannot establish applicability. These are review tasks, never violations.

@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+import re
 from io import BytesIO
 from pathlib import Path
 from typing import Iterator
@@ -222,6 +223,33 @@ def _paragraph_properties(paragraph: Paragraph) -> dict:
     first_line = _paragraph_property(paragraph, "first_line_indent")
     left = _paragraph_property(paragraph, "left_indent")
     numbered = any(item is not None and item.find(qn('w:numPr')) is not None for item in properties)
+    if numbered:
+        num_properties = next(item.find(qn('w:numPr')) for item in properties
+                              if item is not None and item.find(qn('w:numPr')) is not None)
+        num_id = num_properties.find(qn('w:numId'))
+        level_id = num_properties.find(qn('w:ilvl'))
+        if num_id is not None and level_id is not None:
+            numbering = paragraph.part.package.main_document_part.numbering_part.element
+            number = next((n for n in numbering.findall(qn('w:num'))
+                           if n.get(qn('w:numId')) == num_id.get(qn('w:val'))), None)
+            abstract_id = number.find(qn('w:abstractNumId')) if number is not None else None
+            abstract = next((a for a in numbering.findall(qn('w:abstractNum'))
+                             if abstract_id is not None and a.get(qn('w:abstractNumId')) == abstract_id.get(qn('w:val'))), None)
+            level = next((n for n in abstract.findall(qn('w:lvl'))
+                          if n.get(qn('w:ilvl')) == level_id.get(qn('w:val'))), None) if abstract is not None else None
+            # Overrides require their own resolution and remain unknown.
+            if level is not None and not number.findall(qn('w:lvlOverride')):
+                from copy import deepcopy
+                from docx.oxml import OxmlElement
+                element = OxmlElement('w:p')
+                level_properties = level.find(qn('w:pPr'))
+                if level_properties is not None:
+                    element.append(deepcopy(level_properties))
+                    level_format = Paragraph(element, paragraph._parent).paragraph_format
+                    if paragraph.paragraph_format.first_line_indent is None:
+                        first_line = level_format.first_line_indent
+                    if paragraph.paragraph_format.left_indent is None:
+                        left = level_format.left_indent
     # OOXML's ordinary paragraph default is zero, after the complete style/default chain.
     # Character-based or numbered indents still require their own layout interpretation.
     if not numbered and not unsupported_indent:
@@ -263,7 +291,16 @@ def _inline_runs(paragraph: Paragraph) -> Iterator[tuple[Run, str | None]]:
             raise DocumentParseError("Слишком глубокая вложенность встроенного текста Word")
         for child in element:
             if child.tag == qn("w:r"):
-                yield Run(child, paragraph), target
+                run = Run(child, paragraph)
+                # Template anchors are printable glyphs with explicit white ink.
+                # Keep white words and numbers because they may carry real data.
+                color = child.find('./' + qn('w:rPr') + '/' + qn('w:color'))
+                marker = re.fullmatch(r'[\s⚓^Ω]+', run.text or '')
+                if marker and color is not None and color.get(qn('w:val'), '').upper() == 'FFFFFF':
+                    continue
+                if run.font.hidden:
+                    continue
+                yield run, target
             elif child.tag == qn("w:hyperlink"):
                 yield from walk(child, Hyperlink(child, paragraph).url or None, depth + 1)
             elif child.tag in containers:

@@ -19,7 +19,7 @@ def test_metadata_trace_and_replay(client, headers):
     report = first.json()
     assert report["request_id"] == first.headers["X-Request-ID"]
     assert report["external_document_id"] == form["external_document_id"]
-    assert report["ruleset_version"] == "letters-0.7.6"
+    assert report["ruleset_version"] == "letters-0.7.7"
     assert report["metrics"]["applied_rules"]["CONTENT_VAGUE_DEADLINE"] == "1.0.1"
     second = client.post("/api/v1/analyze", headers=auth, files={"file": file}, data=form)
     assert second.status_code == 200 and second.json()["id"] == report["id"]
